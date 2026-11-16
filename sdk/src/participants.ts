@@ -56,6 +56,8 @@
  * @ruling plans/29 R-15 *audience*, R-18 (3), R-21 (4) (ruled 2026-09-15), U5a (2026-09-16), R-18 (3), R-21 (4), ruled 2026-09-16, §6
  */
 
+import type { StoryCalendar, StoryTime } from './storyTime.js'
+
 /**
  * The role-shaped references — no id, resolved against the session and the run.
  *
@@ -508,5 +510,17 @@ export interface SessionCastV1 {
 	 * reads as `full`.
 	 */
 	characterDetail?: 'full' | 'brief' | 'speaker-only'
+	/**
+	 * 🚧 The session's story present and the lorebook's declared calendar.
+	 * `now` is the session's clock, else its line's clock, else its newest
+	 * history entry (`from` says which); `null` when there is none. `calendar`
+	 * is the declared calendar, `null` for a free-form book. Absent without a
+	 * book.
+	 * @experimental
+	 */
+	storyTime?: {
+		now: (StoryTime & { from: 'clock' | 'history' | 'session'; label?: string }) | null
+		calendar: StoryCalendar | null
+	} | null
 	[k: string]: unknown
 }

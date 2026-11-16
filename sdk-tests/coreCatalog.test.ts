@@ -11,6 +11,7 @@ import {
 	coreAnnouncement,
 	CORE_SPECS,
 	chatGenre,
+	corePresetSeeds,
 	storyGenre,
 	CORE_HOOK_DECLARATIONS,
 	SHOW_SPRITE_SPEC_ID,
@@ -1071,6 +1072,28 @@ describe("core's announcement (golden)", () => {
 		// Moved 2026-11-12 (sense-scn, lead's one re-pin for the lane): the scenes routine and its query, the `every-n-rounds` cadence, `propose-scene-cue`'s optional trigger, and the three genres' `scenes.mode`.
 		// Moved 2026-11-12 (sense-sum, lead's one re-pin for the lane): the scene-summaries routine, its query and outlet, the three genres' registration of it, and the scenes routine's purpose sentence. Not proven by deletion. (was '7bdd67a656bb7ad0')
 		// Moved 2026-11-12 (sense-prm, lead's one re-pin for the lane): the earlier-scenes query and variable, Assemble@2's optional in-port, Story's three voices and the Dungeon Crawler's Narrator wired to it. Not proven by deletion. (was '04abf88df591dd61')
-		assert.equal(digest.slice(0, 16), '1711e7316b52542f')
+		// Moved 2026-11-13 (lead): Story's `history` moved out of `shape` to the genre, so Back's one-message step is registered. Not proven by deletion. (was '1711e7316b52542f')
+		// Moved 2026-11-14 (timeline-c): the Lair and the Dungeon Crawler declare `timeline: 'required'`; Story Minimal declares `defaults: { timeline: false }` and its description names the timeline. Not proven by deletion: taken on a dist that also carries any other session's catalogue changes since the previous pin. (was 'f6f145e14824ad14')
+		// Moved 2026-11-15 (time-t6f): Story's reply and the Lair's delver voice place `core:query/unknown-entries@1` and wire its exclusions into their `eligible`. Not proven by deletion; the dist was in step with source before the lane's build. (was 'd997da157b5f16ab')
+		assert.equal(digest.slice(0, 16), '506cddbac87c5bc8')
+	})
+})
+
+describe('🚧 the timeline mandate and a preset\'s timeline default in the catalogue', () => {
+	test('the Lair and the Dungeon Crawler require a timeline; no other core genre does', () => {
+		const { document } = coreAnnouncement()
+		const mandate = (id: string) => (document.genres.find((g) => g.id === id) as { timeline?: string } | undefined)
+		assert.equal(mandate('core:genre/lair')?.timeline, 'required')
+		assert.equal(mandate('core:genre/dungeon-crawler')?.timeline, 'required')
+		for (const g of document.genres.filter((g) => !['core:genre/lair', 'core:genre/dungeon-crawler'].includes(g.id)))
+			assert.equal('timeline' in g, false, g.id)
+	})
+	test('Story Minimal starts undated, in its declaration and its seed; Living and Rule Based say nothing', () => {
+		const { document } = coreAnnouncement()
+		const decl = (slug: string) => document.presets.find((p) => p.slug === slug)!
+		assert.equal((decl('story-minimal').defaults as { timeline?: boolean }).timeline, false)
+		assert.equal(corePresetSeeds().find((x) => x.seedKey === 'core-story-minimal')!.defaults?.timeline, false)
+		for (const slug of ['story-living', 'story-rule-based'])
+			assert.equal((decl(slug).defaults as Record<string, unknown> | undefined)?.timeline, undefined, slug)
 	})
 })

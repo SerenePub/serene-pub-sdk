@@ -104,7 +104,8 @@ const RULED: ReadonlyArray<{
 		name: 'forward config reference',
 		pattern: /\bslot\.(?:connectionOf|samplingOf)\(\s*['`]/g,
 		// 2026-10-21: 73 → 68 — the Lair's reply lost its party call and its keepers.
-		count: 68,
+		// 2026-11-13: 68 → 70 — lore-match: Chat's *Remember things* sizes what it shows by the memory write's model (declared later on the branch).
+		count: 70,
 		why: "a step's connection or sampling read off ANOTHER step, declared later in the same pipeline (an envoy's or a planner's call borrowing the reply's model) — the scope only holds steps declared before",
 		sdkGap: 'a typed forward config reference (chain.keyOf of a later step)',
 	},
@@ -135,7 +136,8 @@ const RULED: ReadonlyArray<{
 		// sweep's crib, sorter and `Swept` no longer read `summary`.
 		// 2026-11-10: 169 → 174 — hist-D1: the crawl's death marks the fallen deceased (the ledger's `deceased` list, each item's `member` and `changes`) and its turn and rest move the session story clock (the ledger's and the rest's `clock`).
 		// 2026-11-11: 174 → 179 — bench-L3: a companion's fate benches its seat and marks its cast member (the ledger's `companionFates` list, each item's `seat`, `benched`, `member` and `changes`).
-		count: 179,
+		// 2026-11-13: 179 → 181 — lore-match: the sweep's and *Remember things*' brief with the entries shown, read back as text (`briefText`).
+		count: 181,
 		why: "each call picks one field of a model's JSON answer, or of a script step's document, or one text it carries ('notes', 'name'): a path into data a model or a script writes, which no declaration names",
 	},
 	{

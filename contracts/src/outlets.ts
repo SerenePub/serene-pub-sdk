@@ -878,6 +878,9 @@ export const summarizeFinishedScene = pin(
 		i18n: { name: { en: 'Summarize a finished scene' } },
 		effects: 'write',
 		reviewDefault: 'off',
+		// What a reviewer would be shown if a host ever held this write: the scene it names.
+		// The routine's own mode, read off `routine`, is what decides Review here.
+		review: { fields: ['scene'] },
 		timeoutMs: 5000,
 		ports: {
 			in: {
@@ -1763,7 +1766,15 @@ export const attachAudio = pin(
  *
  * ## Where the write lands
  *
- * For a session whose scenes end by themselves (it runs the *Find where scenes begin* routine, not switched Off, and its scene mode is Automatic) a new entry, a room or a history day is written to the session's own book **whatever the lorebook's write mode (Full too)**, and the result carries `route: "own-book"` and the own book's `lorebookId`. A history write there files onto the day's one entry of the own book, merged onto the lorebook's day at Apply. Any other session writes as before: to the lorebook under Full, to its own book under Review changes, Off or a book someone else owns.
+ * Under **Full** on the owner's own lorebook the write lands in the lorebook (a change to an existing entry as the version at the session's date when it reads at one), whether or not the session's scenes end by themselves. Under Review changes, Off or on a book someone else owns it lands in the session's own book, and the result then carries `route: "own-book"` and the own book's `lorebookId`. A history write on the own-book route files onto the day's one entry of the own book, merged onto the lorebook's day at Apply.
+ *
+ * ## Beginning and Decay of a new entry (🚧)
+ *
+ * `defaultBeginning` (`perpetual` or `began`) and `defaultDecayRate` (0 to 1) are **params**, never ports, so a model's output cannot reach them; a preset may set them. The layers are the entry type's default (`EntryShape.defaultBeginning`, `defaultDecayRate`) ← these params. They apply only when the write **creates** an entry (never a match, an update or a history day). The Beginning is set only when the session reads at a story date on a lorebook whose timeline is on; the Decay always. Absent, the layer below decides.
+ *
+ * ## Updating what exists
+ *
+ * A write with `match: { name }` and `shown` (the ids `core:query/entries-named@1` returned) rewrites the entry the model was shown under that name, with this write's whole content. A name matching one entry it was not shown adds this write's content to that entry as a new paragraph; a key alone, or no entry, writes a new entry; two entries of the name write nothing.
  *
  * ## `links`, or a second write
  *
@@ -1831,6 +1842,29 @@ export const createLoreEntry = pin(
 						description:
 							'Which kind of lorebook entry this pipeline writes — world lore or a location. Leave it as world lore for anything that is simply about the world.',
 					},
+					/** 🚧 Absent: the layer below decides (the entry type's default). @experimental */
+					defaultBeginning: {
+						type: 'enum',
+						of: ['perpetual', 'began'],
+						members: [
+							{ key: 'perpetual', label: { en: 'Perpetual' } },
+							{ key: 'began', label: { en: 'Began at' } },
+						],
+						label: { en: "New entry's beginning" },
+						description: {
+							en: "Whether an entry this step creates begins at the session's story date (Began at) or has always been true (Perpetual). Left empty, the entry type's own default applies.",
+						},
+					},
+					/** 🚧 Absent: the layer below decides (the entry type's default). @experimental */
+					defaultDecayRate: {
+						type: 'number',
+						min: 0,
+						max: 1,
+						label: { en: "New entry's decay" },
+						description: {
+							en: "The Decay rate an entry this step creates starts with: 0 is a fact, above 0 up to 1 a living entry. Left empty, the entry type's own default applies.",
+						},
+					},
 				},
 			},
 		},
@@ -1857,6 +1891,19 @@ export const createLoreEntry = pin(
 				sources: S.loreSources,
 				/** 🚧 A `LoreMatch` — how to find the entry this would otherwise create. */
 				match: S.json,
+				/**
+				 * 🚧 The entries the model that wrote this was shown, by id
+				 * (`core:query/entries-named@1`'s `ids`). Read only with `match: { name }`: one entry it was shown, found by its
+				 * name, is rewritten — its content replaced by this write's, its own name kept; one entry of that name it was not
+				 * shown keeps what it says and gets this write's content as a new paragraph; an entry met only by one of its keys is
+				 * not a match — a new entry is written and the result notes the entry whose key it met; two or more entries of that
+				 * name change nothing for this write (`written: false`) and the result notes them; content equal to what the entry
+				 * says changes nothing. A change to an entry of the lorebook is written there under **Full** on the owner's own
+				 * lorebook (as the version at the session's date when it reads at one), and otherwise kept in the session's own book
+				 * as a held change until applied; the result is `matched: true, written: false`, so no
+				 * `core:event/lore-entry-created@1`. Absent: `match` behaves as described on `LoreMatch`.
+				 */
+				shown: S.json,
 				/**
 				 * 🚧 The cast member this entry is filed under — a `character:<id>` reference, resolved to that
 				 * character's cast member in the book the entry lands in (the entry type's `anchor` role).
@@ -1888,10 +1935,10 @@ export const createLoreEntry = pin(
  *
  * How the change lands is the host's: on the session's line, the way the
  * lorebook's own editor writes an edit there (an amendment where the line
- * amends). A change to an entry of the lorebook the session reads is kept in the
- * session's own book as a held change whatever the lorebook's write mode (**Full**
- * too), and reaches the lorebook only when it is applied; a change to an entry of the own
- * book is written there, and the result of a session whose scenes end by themselves
+ * amends). A change to an entry of the lorebook is written there under **Full** on
+ * the owner's own lorebook (as the version at the session's date when it reads at one), and otherwise kept in the
+ * session's own book as a held change until applied; a change to an entry of the own
+ * book is written there, and the result of a session on the own-book route
  * carries `route: "own-book"` and the own book's `lorebookId`. `entry` names an entry the session reads, in the lorebook or
  * in its own book.
  * ⚠ It causes no event yet (🚧): `lore-entry-created` means a new
@@ -2105,6 +2152,8 @@ export const linkLoreEntries = pin(
  * looked in first, and only with no hit there the lorebook's entries as the session reads
  * them; a hit there is a held change to that entry, not a duplicate. Two or more refuse
  * within one book, never across the two.
+ * With `name`, the write's `shown` in-port (the entries the model was shown) decides whether a
+ * match is rewritten or appended to: see `create-lore-entry@1`'s `shown`.
  * ⚠ Not an entry's `matchMode` (how its keys are matched in retrieval).
  * @experimental
  */

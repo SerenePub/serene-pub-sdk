@@ -823,6 +823,8 @@ export function rulesetEntryTypeDecls(
 				id: rulesetEntryTypeId(ruleset.id, e.id),
 				i18n: { name: e.name, ...(e.description !== undefined ? { description: e.description } : {}) },
 				fields: { ...own, ...universal.fields },
+				...(e.defaultBeginning !== undefined ? { defaultBeginning: e.defaultBeginning } : {}),
+				...(e.defaultDecayRate !== undefined ? { defaultDecayRate: e.defaultDecayRate } : {}),
 			})
 		}
 		if (found.length) throw new RulesetError(`${ruleset.id}'s derived entry types`, found)
@@ -841,6 +843,8 @@ export function rulesetEntryTypeDecls(
 			id: rulesetEntryTypeId(ruleset.id, repId),
 			i18n: { name: rep.label, ...(rep.description !== undefined ? { description: rep.description } : {}) },
 			fields: { ...pieceFields, ...universal.fields },
+			...(rep.defaultBeginning !== undefined ? { defaultBeginning: rep.defaultBeginning } : {}),
+			...(rep.defaultDecayRate !== undefined ? { defaultDecayRate: rep.defaultDecayRate } : {}),
 		})
 	}
 	if (found.length) throw new RulesetError(`${ruleset.id}'s derived entry types`, found)

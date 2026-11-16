@@ -181,6 +181,32 @@ export function createComponentContext(port: ComponentPort): ComponentContext & 
 			case 'messages':
 				data.messages = m.messages as ComponentSections['messages']
 				return notify('messages')
+			case 'message': {
+				// Replaces one held row by id. A host sends it only to a peer it
+				// knows receives it; the full `messages`/`channel` posts still
+				// carry every add and remove. Arrays are copied, never mutated:
+				// a component may still hold the old one.
+				const row = m.message as ComponentSections['messages'] extends (infer R)[] | undefined ? R : never
+				const id = (row as { id?: unknown } | null)?.id
+				if (!row || typeof row !== 'object' || typeof id !== 'number') return
+				const at = data.messages?.findIndex((r) => r.id === id) ?? -1
+				if (data.messages && at >= 0) {
+					data.messages = data.messages.map((r, k) => (k === at ? row : r))
+					notify('messages')
+				}
+				let channels: typeof data.channels | undefined
+				for (const [ch, list] of Object.entries(data.channels)) {
+					const k = list.findIndex((r) => r.id === id)
+					if (k < 0) continue
+					channels ??= { ...data.channels }
+					channels[ch] = list.map((r, j) => (j === k ? row : r))
+				}
+				if (channels) {
+					data.channels = channels
+					notify('channels')
+				}
+				return
+			}
 			case 'channel':
 				data.channels = { ...data.channels, [String(m.channel)]: m.messages as ComponentSections['messages'] & {} }
 				return notify('channels')

@@ -48,7 +48,9 @@
  * box it is hold — a plugin's unless `owner: 'core'`; events cross back as
  * the page's summary — a click on a button's label re-delivered to the
  * button, as the page re-delivers it — and what the component sends arrives
- * after the DOM changes of the turn that sent it, as on the page.
+ * after the DOM changes of the turn that sent it, as on the page. A streamed
+ * update to one held, generating row is posted as `{ t: 'message' }`, as the
+ * page posts it.
  *
  * Needs a DOM for the mirror: the test runner's (`environment: 'happy-dom'`
  * or `'jsdom'`), else `happy-dom` if installed.
@@ -489,6 +491,35 @@ function gatedCoreAction(key: string, actions: unknown): { specSlug: string; key
 /** Boxes mounted so far in this process — the page numbers its boxes into their id prefix. */
 let boxes = 0
 
+/**
+ * The one row that changed between two posted sets of lists, when it is a
+ * streamed update — the same lists in the same order (ids and lanes), exactly
+ * one row's content different, and that row still generating. Compared by
+ * content: a test builds fresh objects. Else `undefined`: the full list posts.
+ */
+function streamedRow(
+	before: Record<string, unknown>[][],
+	after: Record<string, unknown>[][],
+	beforeKeys?: string[],
+	afterKeys?: string[],
+): Record<string, unknown> | undefined {
+	if (beforeKeys && afterKeys && beforeKeys.join('\0') !== afterKeys.join('\0')) return undefined
+	if (before.length !== after.length) return undefined
+	let changed: Record<string, unknown> | undefined
+	for (let l = 0; l < after.length; l++) {
+		if (before[l].length !== after[l].length) return undefined
+		for (let i = 0; i < after[l].length; i++) {
+			const was = before[l][i]
+			const now = after[l][i]
+			if (was?.id !== now?.id || (was?.channel ?? 'main') !== (now?.channel ?? 'main')) return undefined
+			if (JSON.stringify(was) === JSON.stringify(now)) continue
+			if (changed || now?.isGenerating !== true) return undefined
+			changed = now
+		}
+	}
+	return changed
+}
+
 /** @public */
 export async function mountComponent(opts: MountComponentOptions): Promise<MountedComponent> {
 	const entry = resolve(opts.root ?? process.cwd(), opts.entry)
@@ -842,6 +873,10 @@ export async function mountComponent(opts: MountComponentOptions): Promise<Mount
 		]
 		/** The scoped sections posted and not withdrawn — what a narrower grant takes back. */
 		const postedScoped = new Set<string>()
+		// The last lists posted, projected: a streamed update to one of their
+		// rows goes as `{ t: 'message' }`, as core's wire posts it.
+		let heldMessages: Record<string, unknown>[] | undefined
+		let heldChannels: Record<string, Record<string, unknown>[]> | undefined
 		const pushSection = (section: string, value: unknown) => {
 			// A base section the widget does not read is never posted (R75) —
 			// the lanes (`channels`) are the `messages` section, as the page posts them.
@@ -851,12 +886,31 @@ export async function mountComponent(opts: MountComponentOptions): Promise<Mount
 			switch (section) {
 				// Rows as the page posts them: host bookkeeping stripped (`MESSAGE_HOST_FIELDS`),
 				// so a test cannot pass on a field a real session never sends.
-				case 'messages':
-					return post({ t: 'messages', messages: Array.isArray(value) ? value.map(projectMessageRow) : value })
-				case 'channels':
-					for (const [channel, messages] of Object.entries((value ?? {}) as Record<string, unknown[]>))
-						post({ t: 'channel', channel, messages: (messages ?? []).map(projectMessageRow) })
+				case 'messages': {
+					if (!Array.isArray(value)) {
+						heldMessages = undefined
+						return post({ t: 'messages', messages: value })
+					}
+					const rows = value.map(projectMessageRow)
+					const one = heldMessages && streamedRow([heldMessages], [rows])
+					heldMessages = rows
+					return one ? post({ t: 'message', message: one }) : post({ t: 'messages', messages: rows })
+				}
+				case 'channels': {
+					const lists = Object.fromEntries(
+						Object.entries((value ?? {}) as Record<string, unknown[]>).map(([channel, messages]) => [
+							channel,
+							(messages ?? []).map(projectMessageRow),
+						]),
+					)
+					const one =
+						heldChannels &&
+						streamedRow(Object.values(heldChannels), Object.values(lists), Object.keys(heldChannels), Object.keys(lists))
+					heldChannels = lists
+					if (one) return post({ t: 'message', message: one })
+					for (const [channel, messages] of Object.entries(lists)) post({ t: 'channel', channel, messages })
 					return
+				}
 				case 'scoped':
 					for (const [name, v] of Object.entries((value ?? {}) as Record<string, unknown>))
 						if (heldSections.has(name)) {

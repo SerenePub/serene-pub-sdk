@@ -62,6 +62,10 @@ const _historyNames: Record<keyof typeof history, true> = {
 	// 🚧 2026-10-15: the channel lane a run reads, chosen at run time (the
 	// Dungeon Crawler Planner's own lane) — a port, never the `channel` param.
 	channelLane: true,
+	// 🚧 2026-11-15 time-t6b: the firsthand option — the speaking character and
+	// the cast-level stat that filter what it reads.
+	firsthandBy: true,
+	firsthandFor: true,
 	messageId: true,
 	params: true,
 	scope: true,

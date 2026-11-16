@@ -36,6 +36,11 @@
 	 * history entry holds yet, by day (*Undated* last), each row the same as a
 	 * Scenes row; 🚧 ★S6-1 each day's **Compile** (`compile-history-entry`).
 	 *
+	 * 🚧 A lorebook with no timeline (owner 2026-11-15, ★T-C6; `timeline`
+	 * false): no clock, no Now, no Earlier and no days — the session's scenes
+	 * (all of them, in played order) and its open scene stay, and a note says
+	 * why in the clock's place.
+	 *
 	 * The markup carries no look (STYLE-GUIDE §6.16): its elements carry
 	 * `chronicle.*` widget parts; a scene's colour rides on its swatch's
 	 * `data-swatch`, an entry that says nothing yet on `data-blank`. Earlier
@@ -74,6 +79,7 @@
 	/** A press in flight: its controls wait. */
 	let busy = $state<string | null>(null)
 
+	const timeless = $derived(answer?.timeline === false)
 	const view = $derived(chronicleView(answer, settings, widget?.current?.viewer?.v1, t))
 
 	const reason = (e: unknown) => (e instanceof Error ? e.message : String(e))
@@ -239,6 +245,14 @@
 		})
 	}
 
+	function openScenes() {
+		const lorebookId = answer?.lorebookId ?? undefined
+		void press("open", "open-lore", {
+			...(lorebookId != null ? { lorebookId } : {}),
+			scope: "scenes"
+		})
+	}
+
 	async function startEntry() {
 		const made = await press("start", "start-history-entry", {})
 		if (!made) return
@@ -310,7 +324,9 @@
 			<p data-widget-part="chronicle.alert" role="alert">{alert}</p>
 		{/if}
 
-		{#if view.clock}
+		{#if timeless}
+			<p data-widget-part="chronicle.note">{t("This lorebook keeps no timeline, so there are no story dates here.")}</p>
+		{:else if view.clock}
 			<section data-widget-part="chronicle.clock" aria-label={t("Story clock")}>
 				<div data-widget-part="chronicle.clock-head">
 					<span data-widget-part="chronicle.clock-date">{view.clock.date}</span>
@@ -465,6 +481,7 @@
 				</section>
 			{/if}
 
+			{#if !timeless}
 			<section data-widget-part="chronicle.now" aria-labelledby="{uid}-now">
 				<h3 id="{uid}-now" data-widget-part="chronicle.heading label">{t("Now")}</h3>
 				{#if view.now}
@@ -498,8 +515,9 @@
 					{/if}
 				</div>
 			</section>
+			{/if}
 
-			{#if view.now}
+			{#if view.now || timeless}
 				<section data-widget-part="chronicle.scenes" aria-labelledby="{uid}-scenes">
 					<h3 id="{uid}-scenes" data-widget-part="chronicle.heading label">{t("Scenes")}</h3>
 					{#if view.scenes.length}
@@ -509,8 +527,14 @@
 							{/each}
 						</ul>
 					{/if}
-					{#if view.canSummarize || view.extend || view.summarizeAll}
+					{#if timeless || view.canSummarize || view.extend || view.summarizeAll}
 						<div data-widget-part="chronicle.scene-actions toolbar">
+							{#if timeless}
+								<button type="button" data-widget-part="chronicle.open" onclick={openScenes}>
+									<sp-icon name="external-link" size="14"></sp-icon>
+									{t("Open in lorebook")}
+								</button>
+							{/if}
 							{#if view.canSummarize}
 								<button
 									type="button"

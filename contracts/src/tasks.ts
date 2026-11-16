@@ -1203,6 +1203,11 @@ const ASSEMBLE_TEMPLATE_SCOPE = {
 			'The summaries of earlier scenes whose lines are no longer in the prompt, laid out.',
 	},
 	currentDate: { type: 'string', optional: true, description: 'The story’s current date, laid out.' },
+	storyCalendar: {
+		type: 'string',
+		optional: true,
+		description: 'The lorebook’s calendar, laid out — absent for a free-form book.',
+	},
 	sessionMessages: {
 		type: 'list',
 		description: 'The transcript, oldest first, ending with the seed line.',
@@ -1339,6 +1344,7 @@ export const assemble = pin(
 					history: 'core:var/history@1',
 					earlierScenes: 'core:var/earlier-scenes@1',
 					currentDate: 'core:var/current-date@1',
+					storyCalendar: 'core:var/story-calendar@1',
 				},
 				/**
 				 * Open (typed templates, edited in place by owner ruling):

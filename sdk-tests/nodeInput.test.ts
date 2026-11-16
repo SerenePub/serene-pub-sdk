@@ -171,7 +171,11 @@ describe('the two derivations agree', () => {
 		// wires it); `messageId` reads one row, by id. The compile-time list is
 		// `_historyNames` in nodeInput.assert.ts.
 		// 🚧 `channelLane` 2026-10-15: one channel lane, chosen at run time.
-		assert.deepEqual([...s.ports].sort(), ['budget', 'channelLane', 'messageId', 'params', 'scope'])
+		// 🚧 `firsthandFor` / `firsthandBy` 2026-11-15 (time-t6b): the firsthand option.
+		assert.deepEqual(
+			[...s.ports].sort(),
+			['budget', 'channelLane', 'firsthandBy', 'firsthandFor', 'messageId', 'params', 'scope'],
+		)
 		assert.deepEqual(
 			[...s.params].sort(),
 			// `unplayedOnly` 2026-09-28 (lair re-plan R13): the side channel's
@@ -191,9 +195,10 @@ describe('the two derivations agree', () => {
 		// them, which is what makes one handler honest.
 		assert.deepEqual([...w.params].sort(), [...c.params].sort())
 		assert.deepEqual([...w.params].sort(), [...h.params].sort())
-		// World lore and history take the same ports, exactly.
-		assert.deepEqual([...w.ports].sort(), [...h.ports].sort())
+		// World lore takes `params` and `scope`; history takes the same two and,
+		// 🚧 2026-11-15 time-t6c1, the firsthand option's two names.
 		assert.deepEqual([...w.ports].sort(), ['params', 'scope'])
+		assert.deepEqual([...h.ports].sort(), ['firsthandBy', 'firsthandFor', 'params', 'scope'])
 		/**
 		 * ⚠ **Character lore declares one port more** (W1, 2026-09-17):
 		 * `speaker`, the per-speaker visibility subject. Its two siblings do not,

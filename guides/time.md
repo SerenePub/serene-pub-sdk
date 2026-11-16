@@ -211,6 +211,64 @@ switched on and it names a move; that judged move stays opt-in, and happens besi
 Dungeon Crawler reads neither: its turn's Planner names each round's minutes. ⚠ That is not the
 round worth; it is the time one round took, judged.
 
+## Make living entries fade in recall
+
+🚧 Every lorebook entry has a **Decay**, a number from 0 to 1 set on the entry's row (**Fact** or **Living**). 0 is a fact; anything above 0 is a living entry. **Core does not rank by it:** recall picks the same entries whatever their Decay. A pipeline that wants living entries to fade in recall says so itself, with a script. The distance a History day shows in the prompt (`relativeDate` on `core:var/history@1`) is independent of Decay: it never reads the rate, and the rate never reaches the prompt.
+
+A **Rescore candidates** script (`core:script:candidates/rescore@1`) is handed `candidates`. Each candidate's `payload` is the entry as the session reads it, `payload.decayRate` included, and `signals.lastRefRecency` is its **Recently referenced** signal, from 0 to 1.
+
+This is a script you paste in **Admin › Scripts** (type **Rescore candidates**) and add to the scripts list before candidates, in the **Advanced** fold of the step that ranks lore. It is not plugin TypeScript.
+
+```js recipe living-recall
+// A living entry (Decay above 0) keeps less of its Recently referenced lift
+// the higher its rate, never less than FLOOR of it; a fact is left as it was.
+const FLOOR = 0.2
+
+return candidates.map((c) => {
+	const rate = Number(c.payload?.decayRate) || 0
+	const recency = c.signals?.lastRefRecency
+	if (rate <= 0 || typeof recency !== 'number') return c
+	const keep = Math.max(FLOOR, 1 - rate)
+	return { ...c, signals: { ...c.signals, lastRefRecency: recency * keep } }
+})
+```
+
+The multiplier stays between `FLOOR` and 1 and never rises with the rate, so a living entry never outranks the same entry as a fact.
+
+Three things to know before you rely on it:
+
+- The signal exists only for entries with keywords, and it looks at the last 100 messages.
+- A change of score matters only when a budget or a per-type cap (**Most entries**) is reached. Until then every candidate is read anyway.
+- A pipeline that wants none of this sets **Recently referenced** to 0; the script then changes nothing.
+
+## Dates in a prompt layout
+
+A layout never receives a date as a finished string. Every dated row (History entries, Earlier
+scenes) carries `date`, and the current date is the same value: `year`, `month`, `day` (each
+`{ number, name? }`) and `time` (`{ hour, minute }`). `month`, `day` and `time` are `null` where the
+date does not go that fine. A `name` is there only when the lorebook has a calendar that names the
+part (the era-spelled year, the month's name, the weekday); a free-form book has no names.
+
+Beside it a row may carry `dateDelta`, how far it is from the story's current date, row minus now:
+`sign` (-1, 0, 1) and non-negative `year`, `month`, `day` and `time` magnitudes, with no names. A part
+is `null` where it was not compared or cannot be known. `dateDelta` itself is `null` with no current
+date, with the Timeline off, when the present is only the newest history entry, or when the row has
+no date.
+
+Print them with the helpers. In Handlebars: `{{formatDate date}}` and `{{formatDateDelta dateDelta}}`.
+In Liquid: `{{ date | formatDate }}` and `{{ dateDelta | formatDateDelta }}`. Both print nothing for
+`null`.
+
+- `formatDate` prints the calendar's spelling when the value carries names. Otherwise `412-03-05`,
+  `412-03`, or `Year 412` for a year alone. A time of day follows a date as ` 22:30`, or `, 22:30` in
+  the calendar's spelling.
+- 🚧 `formatDateDelta` prints the sign, then year, month and day, then `4h 5min` when a time was
+  compared: `-0y 2m 3d`. Parts that are `null` are left out. `+` marks a future date; there is no sign
+  at zero.
+
+The layout decides where and how these print. A custom node that flattens a date to text first takes
+that choice away from every layout; don't.
+
 ## Not yet built
 
 Weather settings (`kinds`, `outdoorPenalty`, `byRegion`) are held: the weather picks among the

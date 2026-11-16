@@ -1316,6 +1316,100 @@ export function validate(doc: SpecDocument, options: ValidateOptions = {}): Find
 			})
 	}
 
+	// ── firsthand (opt-in, 2026-11-15) — the reads agree ──────────────────────
+	// `firsthandFor` leaves out what the speaker was not there for, on each of
+	// three reads: session history, earlier scenes, history entries. Among the
+	// read types the document holds, if one has a node wired with it and
+	// another has none, the prompt would carry reads that disagree: warn on
+	// every node of each unwired type. A wired history-entries node whose
+	// `exclusions` reach no eligibility check leaves nothing out: warn on it.
+	{
+		const READS = [
+			{
+				id: 'core:query/session-history',
+				reads: 'reads every message',
+				fed: 'the session history',
+				short: 'the history',
+			},
+			{
+				id: 'core:query/earlier-scenes',
+				reads: "reads every earlier scene's summary",
+				fed: 'the earlier scenes',
+				short: 'the earlier scenes',
+			},
+			{
+				id: 'core:query/history-entries',
+				reads: 'reads every history entry',
+				fed: 'the history entries',
+				short: 'the history entries',
+			},
+		] as const
+		const wiredFor = (n: (typeof doc.nodes)[number]) => {
+			const v = (n.config as Record<string, unknown> | undefined)?.firsthandFor
+			if (v !== undefined && v !== null && v !== false) return true
+			return doc.edges.some((e) => e.to === n.key && e.toPort.split('.')[0] === 'firsthandFor')
+		}
+		const present = READS.map((r) => ({
+			...r,
+			nodes: doc.nodes.filter((n) => n.definitionId === r.id && n.definitionVersion === 1),
+		})).filter((r) => r.nodes.length > 0)
+		const feds = present.filter((r) => r.nodes.some(wiredFor))
+		if (feds.length > 0)
+			for (const r of present.filter((p) => !p.nodes.some(wiredFor)))
+				for (const n of r.nodes) {
+					const leaves = feds.length === 1 && feds[0]!.id === READS[0].id ? 'leaves' : 'leave'
+					const names = feds.length === 1 && feds[0]!.short === 'the history' ? 'names' : 'name'
+					f.push({
+						law: 'firsthand 2026-11-15',
+						severity: 'warning',
+						nodeKey: n.key,
+						message: `'${n.key}' ${r.reads}, while ${feds.map((x) => x.fed).join(' and ')} beside it ${leaves} out what the speaker was not there for`,
+						fix: `wire firsthandFor (and firsthandBy, if ${feds.map((x) => x.short).join(' and ')} ${names} one) on '${n.key}' as on ${feds.map((x) => x.short).join(' and ')}`,
+					})
+				}
+		for (const n of present.find((r) => r.id === 'core:query/history-entries')?.nodes ?? []) {
+			if (!wiredFor(n)) continue
+			const reaches = doc.edges.some(
+				(e) =>
+					e.from === n.key &&
+					e.fromPort === 'exclusions' &&
+					e.toPort.split('.')[0] === 'exclusions' &&
+					doc.nodes.some((t) => t.key === e.to && t.definitionId === 'core:task/eligibility'),
+			)
+			if (!reaches)
+				f.push({
+					law: 'firsthand 2026-11-15',
+					severity: 'warning',
+					nodeKey: n.key,
+					message: `'${n.key}' leaves out the history entries the speaker was not there for, but its exclusions reach no eligibility check, so nothing is left out`,
+					fix: `wire $.${n.key}.exclusions into the eligibility check's exclusions, beside the lore reads'`,
+				})
+		}
+	}
+
+	// ── entry knowledge — the verdicts reach eligibility ──────────────────────
+	// `core:query/unknown-entries@1` leaves entries out only through the
+	// eligibility check's `exclusions`; a node whose `exclusions` reach none
+	// filters nothing.
+	for (const n of doc.nodes) {
+		if (n.definitionId !== 'core:query/unknown-entries' || n.definitionVersion !== 1) continue
+		const reaches = doc.edges.some(
+			(e) =>
+				e.from === n.key &&
+				e.fromPort === 'exclusions' &&
+				e.toPort.split('.')[0] === 'exclusions' &&
+				doc.nodes.some((t) => t.key === e.to && t.definitionId === 'core:task/eligibility'),
+		)
+		if (!reaches)
+			f.push({
+				law: 'entry knowledge 2026-11-15',
+				severity: 'warning',
+				nodeKey: n.key,
+				message: `'${n.key}' finds the entries the speaker does not know, but its exclusions reach no eligibility check, so nothing is left out`,
+				fix: `wire $.${n.key}.exclusions into the eligibility check's exclusions, beside the lore reads'`,
+			})
+	}
+
 	// ── T1 — a template fits where it is rendered (typed templates P5) ─────────
 	// Collisions and forbidden kinds in a template node's scope, a band with
 	// no variable, and — given the checker — every template source the

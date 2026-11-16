@@ -468,3 +468,22 @@ describe('a preset never says when history settles', () => {
 		assert.doesNotThrow(() => preset({ slug: 'plain', genre: g, label: 'Plain' }))
 	})
 })
+
+describe('🚧 a preset\'s timeline default', () => {
+	const required = genre('test.presets:genre/dated', { name: 'Dated', family: 'test', keepsTime: 'story', timeline: 'required' })
+	const plain = genre('test.presets:genre/undated', { name: 'Undated', family: 'test', keepsTime: 'story' })
+	test('a genre that requires a timeline refuses false, naming both', () => {
+		assert.throws(
+			() => preset({ slug: 'loose', genre: required, label: 'Loose', defaults: { timeline: false } }),
+			/preset 'loose' sets defaults\.timeline: false, but its genre 'test\.presets:genre\/dated' requires a timeline/,
+		)
+		assert.equal(preset({ slug: 'dated', genre: required, label: 'D', defaults: { timeline: true } }).defaults?.timeline, true)
+	})
+	test('a genre that does not require one accepts false, and the key is stored verbatim', () => {
+		assert.equal(preset({ slug: 'free', genre: plain, label: 'F', defaults: { timeline: false } }).defaults?.timeline, false)
+		assert.equal(preset({ slug: 'silent', genre: required, label: 'S' }).defaults, undefined)
+	})
+	test('a non-boolean is refused', () => {
+		assert.throws(() => preset({ slug: 'odd', genre: plain, label: 'O', defaults: { timeline: 'no' } as never }), /preset 'odd'\.defaults\.timeline: true or false, or leave it out/)
+	})
+})

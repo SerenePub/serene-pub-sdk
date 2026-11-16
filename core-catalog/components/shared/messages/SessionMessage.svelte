@@ -59,11 +59,11 @@
 	const conv = useConversation()
 	const line = $derived(conv.line(msg.id))
 	const allMessages = $derived(conv.ctx.messages.v1)
-	const hasGeneratingMessage = $derived(allMessages.some((m) => m.isGenerating))
+	const hasGeneratingMessage = $derived(conv.anyGenerating)
 	const extendRefusal = $derived(conv.dossier?.extendRefusal)
 	const isSummarizationMode = $derived(conv.select.active)
 	const isSelected = $derived(conv.select.ids.has(msg.id))
-	const scened = $derived(conv.dossier?.scened.includes(msg.id) ?? false)
+	const scened = $derived(conv.isScened(msg.id))
 
 	/**
 	 * The unified widget envelope (PLAN 25, ruled 2026-08-30). Present at the
@@ -122,7 +122,7 @@
 		conv.ctx.action(fn, m.id, payload, action, blockId)
 	}
 
-	const messageCount = $derived(allMessages.length)
+	const messageCount = $derived(conv.messageCount)
 
 	/**
 	 * The face beside this line (DESIGN-sprites §7). With the messages widget's
@@ -209,7 +209,9 @@
 	 * `data-msg-dice-line` is what the widget stylesheet and a pack key the
 	 * look off. ⚠ Not a table line, which is drawn in no voice.
 	 */
-	const diceLine = $derived(!tableLine && isDiceLine(msg as never, allMessages as never))
+	// `isDiceLine` only ever finds the row this line answers: hand it that one.
+	const diceAsked = $derived(conv.rowById(Number(msg.metadata?.answersForm?.messageId)))
+	const diceLine = $derived(!tableLine && isDiceLine(msg as never, (diceAsked ? [diceAsked] : []) as never))
 	/** Only the content cell is drawn: a folio's paragraph, or a table line. */
 	const contentOnly = $derived(folio || tableLine)
 	// Two independent classifications the style packs (sessionLayout skins) key

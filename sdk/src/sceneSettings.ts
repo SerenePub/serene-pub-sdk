@@ -20,7 +20,9 @@
  *    lines or tokens, and a real-world `pause` of some hours between lines.
  *  · `summary` — when a scene's summary runs: `onClose` (in the background
  *    the moment it closes), `onRequest` (the person presses *Summarize*; the
- *    default — the person decides when to pay), `never`.
+ *    default — the person decides when to pay), `never`. A session running
+ *    the *Summarize finished scenes* routine (`core:spec/scene-summaries`)
+ *    reads `onRequest` whatever is declared or stored.
  *
  * Nothing here moves the story clock and nothing asks a model: a trigger is
  * read off stamps and rows a person or a fixed tick already wrote.

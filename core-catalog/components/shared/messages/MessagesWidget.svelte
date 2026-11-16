@@ -202,13 +202,13 @@
 	const selectionRefusal = $derived(
 		conversation?.scenes.refusal?.at === "selection" ? conversation.scenes.refusal.text : null
 	)
-	/** Every line a scene has not already captured. */
-	const selectable = $derived.by(() => {
+	/** Every line a scene has not already captured, worked out when *Select all* is pressed. */
+	const selectable = () => {
 		const taken = new Set(conversation?.dossier?.scened ?? [])
 		return ((conversation?.rows ?? []) as Array<{ id: number }>)
 			.map((m) => m.id)
 			.filter((id) => !taken.has(id))
-	})
+	}
 	let settings = $derived.by(() => {
 		const raw = ctx?.current.settings.v1 as Record<string, unknown> | undefined
 		// The claimed channel's role, when the host says it (the dossier's
@@ -244,8 +244,22 @@
 	 * its history read. Written by the effect below, never read tracked there.
 	 */
 	const seen = new SvelteMap<string, number>()
+	/**
+	 * What the tabs' news reads off a row (`newestNewsOn`): id, channel,
+	 * userId, role, isHidden, isGenerating — and nothing else. A streamed
+	 * token that changes none of them reruns neither the effect nor `dots`.
+	 * Empty without tabs, which read no rows.
+	 */
+	const newsKey = $derived(
+		tabs.length
+			? ((conversation?.rows ?? []) as Array<Record<string, unknown>>)
+					.map((m) => `${m.id}|${m.channel ?? ""}|${typeof m.userId}:${String(m.userId)}|${m.role ?? "user"}|${m.isHidden ? 1 : 0}|${m.isGenerating ? 1 : 0}`)
+					.join(",")
+			: ""
+	)
 	$effect(() => {
-		const rows = (conversation?.rows ?? []) as Parameters<typeof newestNewsOn>[0]
+		void newsKey
+		const rows = untrack(() => (conversation?.rows ?? []) as Parameters<typeof newestNewsOn>[0])
 		for (const tab of tabs) {
 			const newest = newestNewsOn(rows, tab, viewerId)
 			const active = tab === activeTab
@@ -255,9 +269,11 @@
 		}
 	})
 	/** The tabs with a line nobody has shown the viewer yet. */
-	const dots = $derived(
-		channelTabDots(tabs, activeTab, (conversation?.rows ?? []) as Parameters<typeof newestNewsOn>[0], viewerId, seen)
-	)
+	const dots = $derived.by(() => {
+		void newsKey
+		const rows = untrack(() => (conversation?.rows ?? []) as Parameters<typeof newestNewsOn>[0])
+		return channelTabDots(tabs, activeTab, rows, viewerId, seen)
+	})
 	/** A tab's name, said with its news to a screen reader (the trigger's own label). */
 	const tabLabel = (slug: string) =>
 		`${conversation?.channelName(slug) ?? slug}${dots.has(slug) ? " (new lines)" : ""}`
@@ -391,7 +407,7 @@
 						<button
 							data-widget-part="messages.select-all messages.selection-button"
 							title="Select all"
-							onclick={() => conversation.select.set(selectable)}
+							onclick={() => conversation.select.set(selectable())}
 						>
 							<sp-icon name="check-square" size="16"></sp-icon>
 							<span data-widget-part="messages.selection-button-label">Select all</span>

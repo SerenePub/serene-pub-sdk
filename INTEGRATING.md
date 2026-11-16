@@ -1417,7 +1417,7 @@ and written nowhere.
   false`, the scene is another session's, or no scene is open. Never writes history or messages;
   notes reach `summarize-request@1` and Compile. The host stores them on the scene (the app's).
 - **`create-lore-entry@1` with a history `entryType`** is the second choice: the host files it
-  onto the day's one entry (the story-now day when undated), appending a paragraph. For a session whose scenes end by themselves that entry is the day's one entry of the session's own book (merged onto the lorebook's day at Apply).
+  onto the day's one entry (the story-now day when undated), appending a paragraph. On the own-book route (**Review changes**, **Off**, a book someone else owns) that entry is the day's one entry of the session's own book (merged onto the lorebook's day at Apply).
   `update-lore-entry@1`: a history re-date is checked as a person's.
 - **Compile** is a person's press, closed to pipelines and plugins.
 - **`W_WRITES_HISTORY`** (a packager warning, not an error): a `create-lore-entry` node whose
@@ -1488,6 +1488,125 @@ and written nowhere.
   turn (`earlierScenes`); the Dungeon Crawler's Narrator (`earlierScenes`, sized by its own
   `sceneBudget` context budget, with no fit on its assemble). Chat writes no scenes; the Lair is not
   wired (its summaries may draw on the keeper's Sanctum: an open question for the owner).
+
+## 1o. Updating what exists instead of writing a second entry (2026-11-13)
+
+🚧 Declared in the SDK (lane lore-match); the host half is the app's. Every name is provisional.
+
+- **The rule** (owner, 2026-11-13, "Let the model rewrite it"): a step that writes lore about
+  something the session already keeps shows the model that entry's name and whole text first, and
+  the model returns the whole updated text, which replaces it. The change goes where every change
+  to an existing entry goes (in place under **Full** on the owner's lorebook, unless it waits; a
+  held change otherwise; in place for an own-book one), and Back, a swipe or a regenerate takes it
+  with its turn. Children
+  that expand on an entry are a later build.
+- **`core:query/entries-named@1`** (`C.entriesNamed`, *Entries the lines name*). In: `scope`,
+  `messages` (the rows the step read, `session-history@1`'s `messages`), `budget`
+  (`$.contextBudget.available` of the step's write; optional). Params `entryTypes` (empty: world
+  lore), `maxEntries` (default 12, `0` shows none), `share` (default 0.2). Out `main`:
+  `Array<{ entryId, entryType, name, content, byPerson }>` — the entries of those types the session
+  reads (own book first, then the attached lorebook, each as the session reads it, held changes
+  included; switched-off, archived and unseen ones left out) whose name or one of whose keys appears
+  as whole words (`namesName`) in one message row; at most `maxEntries`, within
+  `floor(share × budget.total)` tokens (an entry too long for what is left is left out, later ones
+  still tried). `byPerson` is `provenance: "human"`. Out `ids`: the `entryId`s of `main`, in order.
+  Deterministic, no model; a query writes nothing. ⚠ Not `entity-search@1` (ranked retrieval) and
+  not `lorebook-entries@1` (the listing).
+- **`create-lore-entry@1` gains the optional in-port `shown`** (`S.json`, the `ids` above). Read
+  only with `match: { name }`, and looked up by name first (own book, then lorebook), by a key
+  term only when no book has a name hit: one entry it was shown, found by its name, is rewritten
+  (content replaced, its own name kept); one entry of that name it was not shown keeps its text and
+  gets the write's content as a new paragraph (onto what the session reads, an earlier held change
+  kept); an entry met only by a key is not a match (a new entry, and a note naming whose key it
+  met); content equal to what the entry says, or (for a paragraph) already one of its paragraphs,
+  changes nothing; two or more entries of that name in one book write nothing for that item
+  (`written: false`, a note naming them) and the run goes on. A rewrite or a paragraph answers
+  `matched: true, written: false`, so no `core:event/lore-entry-created@1`. Without `shown`,
+  `match` is unchanged (two candidates still refuse).
+- **`core:script/entries-named-brief`** (seeded, *Show the model what is already kept*): handed
+  `{ brief, entries, modes?, duties?, lists? }`, returns `{ brief }` — unchanged byte for byte when
+  `entries` is empty (or no named duty is `full` or `review`), else the brief, a blank line, the
+  instruction, `Already kept:` and one `- {"name","content"}` line per entry, a person's marked. With `lists` (bare entry type id → duty key) an entry whose duty is off is left out and each line names its list: `- (lore) {…}`.
+  `fileLore` gains `shown?` (passed with `matchByName`).
+- **Who wires it.** Story's sweep, its `lore` and `cast` duties (`sweep.due.named`, world and
+  character lore); Chat's *Remember things* (`memory.due.named`, world lore). Not the sweep's
+  `scenes` duty, not the assistant's write tools, not a plugin's pipeline unless it opts in.
+
+## 1p. Entry time in the prompt and at the write (2026-11-15)
+
+🚧 Every name here is provisional. Nothing below changes a shipped pipeline's prompt unless stated.
+
+- **Firsthand: what a character was there for** (owner, 2026-11-15: "a per character filter on what
+  gets put into their context"; opt-in per node). Three reads gain the optional in-ports
+  `firsthandFor` (`S.rowIds`, the speaking cast member) and `firsthandBy` (`S.text`, a cast-level
+  state slot id): `core:query/session-history@1`, `core:query/earlier-scenes@1` and
+  `core:query/history-entries@1`. Unwired, each read is byte-identical. Wired, for a reply spoken by
+  one cast member on its own turn: a scene is the member's when it spoke in it at least once (hidden
+  and rewound lines do not count; Bench plays no part); with `firsthandBy`, a message is the
+  member's when its value of that slot in force at the message equals the message speaker's; a
+  scene summary is kept when the member was there for the scene's last message or more than half of
+  it, and a closed scene with no live lines left (all deleted, hidden or rewound) is the member's
+  when the member is in the scene's stored cast (`scene_characters`, role `participant`) and not
+  otherwise; a History entry is left out when one of this session's scenes compiled into it fails that
+  summary rule. A narrator's turn, an envoy's and a step writing for several characters read
+  everything. The host owns the decision in one module (`sessions/firsthandFilter.ts`); each read's
+  receipt says how many rows were left out and why.
+  ⚠ `history-entries@1` does not drop rows from `main`: it appends them to its `exclusions`
+  out-port. A spec that wires `firsthandFor` there must wire `exclusions` into eligibility, which
+  also blocks the copies entity search and vector search find. `validate()` (law
+  `firsthand 2026-11-15`) warns when some of the three reads in one spec carry the option and
+  others do not, and when `history-entries@1` wires `firsthandFor` and its `exclusions` reach
+  no eligibility check.
+- **What a character does not know: `core:query/unknown-entries@1`** (`C.unknownEntries`, *Entries
+  not known*). In: `scope`, `speaker` (`S.participantRef`, wired `$.input.speaker`). Out `main`:
+  `Array<{ entryId, reason }>`; out `exclusions`: one `{ source, id, reason }` per left-out entry
+  for each of `worldLore`, `characterLore` and `history`. An entry in any lorebook the session
+  reads is left out when it is marked *not common knowledge*
+  (`lorebook_entries.not_common_knowledge`) and the speaker has no active relationship to it that
+  reads on the reply's line at its date, or when a *kept from* tie wins for it. Any cast→entry
+  relationship counts as knowing; the knowledge ties (`narrative_relationships.knowledge_kind`:
+  `was_told`, `knows`, `has_been_there`, `kept_from`) are left out of the graph, tie ranking, links
+  and the ties in a prompt. Later date wins, then the nearer line, then *kept from*; undated is
+  earliest; with the Timeline off dates play no part. No speaker (a narrator, an envoy, a step
+  writing for several) reads everything. Opting in is placing the node and wiring `exclusions`
+  into `core:task/eligibility@1` beside the lore lanes'; `validate()` (law
+  `entry knowledge 2026-11-15`) warns when the node is placed and its `exclusions` reach no
+  eligibility. The node is not optional: a failure fails the step. The host's one module is
+  `lorebooks/entryKnowledge.ts`, which also holds the only writers of the mark and of a knowledge
+  tie (the lorebook's owner alone). Story's reply and the Lair's delver voice place it on a
+  character's own turn; the narrator's, the Castellan's and room drafts' steps do not.
+  ⚠ Limit: the scene's place listing (`lorebook-entries@1` with `withLinks`) and
+  `core:query/lorebook-triggers@1` do not pass eligibility and are not filtered.
+- **Dates in a layout: `date` and `dateDelta`.** A date a layout reads is a `StoryDateValue`
+  (`year: { number, name? }`, `month`, `day`, `time`), and a distance is a `StoryDateDelta`
+  (`sign`, `year`, `month`, `day`, `time`; no names). `core:var/history@1` is a list of
+  `{ date, dateDelta, content }`, newest first (`undefined` when empty); each
+  `core:var/earlier-scenes@1` row carries `date` and `dateDelta`; `core:var/current-date@1` is the
+  same date value. The delta is the row minus the session's current date, over the parts both
+  carry. Under a declared calendar it is exact, borrowing by month lengths; free-form, where a part
+  would have to borrow, one is taken from the coarser part and that part's finer parts are `null`.
+  `dateDelta` is `null` with no current date, with the Timeline off, when the present is borrowed
+  from the newest history entry, or when the row has no date. The helpers `formatDate` and
+  `formatDateDelta` (`FORMAT_DATE_HELPER`, `FORMAT_DATE_DELTA_HELPER`) are core's in both engines.
+  `core:var/story-calendar@1` (`storyCalendar`) is laid out by Assemble from the cast read's
+  `storyTime.calendar`; no shipped template prints it. A saved custom layout written for the old
+  keyed History is not migrated: it renders wrong, not as an error, and the layout check warns.
+  Date arithmetic only: an entry's Decay never puts text in a prompt.
+- **A value that does not fit its variable's declared scope** (a node handing down a flat string
+  for a list) is not rendered through the layout. The host writes it with the variable's floor and
+  the run's receipt names the variable and why. Flattening a value in a node is strongly
+  discouraged: the layouts a variable offers are written for its declared shape.
+- **Defaults for an entry a session writes.** An entry type (`EntryShape`) and a ruleset
+  repertoire's entry may declare `defaultBeginning` (`'perpetual' | 'began'`) and
+  `defaultDecayRate` (0 to 1); `core:outlet/create-lore-entry@1` takes the same two as **params**
+  (never ports: a model's output cannot reach them; a preset may set them). Per field the writing
+  step's value wins over the type's, else perpetual and 0. A type whose entries carry their own
+  date rejects `defaultBeginning`; a bad value is the validation reason `bad-entry-default`. The
+  host resolves the layers in one place (`lorebooks/entryDefaults.ts`), for a session's new entry
+  only: never a match, a history day, a person's create, an import, a duplicate or a starter.
+- **Recipes are executed.** A guide fence marked `js recipe <id>` is run by the app's
+  `pipelines/scripts/guideRecipes.int.test.ts` from an explicit list and fails on an id it does
+  not know; add the id there when you add a recipe.
 
 
 ---
@@ -1609,7 +1728,7 @@ uses a lowercase `seam` header so the census test does not read it.)
 | **Preview-harness targets** | `PreviewTarget`, `previewManifest` @experimental | Frame targets (`session-view`, `page`) and component targets (`widget`), drawn by `ui-preview` and, for authored components, by the in-app component preview | *frame*: `sdk-tests/surfaces.test.ts` › `reads an announce builder without the author compiling first` · *component*: `sdk-tests/surfaces.test.ts` › `components come through with their point and framework` · *in-app preview*: `serene-pub/src/lib/server/sockets/components.int.test.ts` › `mints a capability URL served only to its minter while it lives` |
 | **Component test harness** | `mountComponent` @public | `@serene-pub/cli/testing` | `sdk-tests/componentHarness.test.ts` › `a scaffolded Svelte component renders its canned context, and hears a change` |
 | **Widget request kinds and their askers** | `WIDGET_REQUEST_ASKERS`, `WIDGET_REQUEST_KINDS` @experimental | 45 request kinds, each asked by `any` widget, by `core` only, by a widget granted a `{ scope }`, or (`send`, `draft`, `set-attribute-value`) by a widget holding a **write grant** (`channel:<slug>:write`, `session:state:write`) while a person presses. The session page answers each one through its own module under `sessionPage/requests/`, which declines with a sentence | *askers*: `sdk-tests/widgetSections.test.ts` › `every kind says who may ask it — the five R21 kinds among them` · `serene-pub/src/lib/client/components/sessionPage/requests/askers.test.ts` › `a plugin's widget asking a core-only kind is refused, and the page's answer never runs` · *session-entries*: `serene-pub/src/lib/client/components/sessionPage/requests/sessionEntries.test.ts` › `asks for the page's own session, with titleOrKey as the socket's query` · *set-attribute-value*: `serene-pub/src/lib/client/components/sessionPage/requests/setAttributeValue.test.ts` › `writes one owner's value through the store, owning its error` · *set-entry-marks*: `serene-pub/src/lib/client/components/sessionPage/requests/setEntryMarks.test.ts` › `sends only the marks asked for, and resolves with both as they now stand` · *set-sprite-set*: `serene-pub/src/lib/client/components/sessionPage/requests/setSpriteSet.test.ts` › `writes the switch for the page's own session, and back to the card's own with null` · *clear-scene-image*: `serene-pub/src/lib/client/components/sessionPage/requests/clearSceneImage.test.ts` › `clears the page's pin on that side, and the projection the widget reads follows` · *messages*: `serene-pub/src/lib/client/components/sessionPage/requests/messages.test.ts` › `pages the asking widget's own window: cursor, limit and channel go to the server, rows come back projected` · *channel-lanes*: `serene-pub/src/lib/client/components/sessionPage/requests/channelLanes.test.ts` › `lists the lanes the log shows under the named channel, from the server` · *open-character*: `serene-pub/src/lib/client/components/sessionPage/requests/openCharacter.test.ts` › `a card the book does not hold opens the characters panel, then points it at the card` · *view-avatar*: `serene-pub/src/lib/client/components/sessionPage/requests/viewAvatar.test.ts` › `refuses a ref naming no one, in words` · *view-image*: `serene-pub/src/lib/client/components/sessionPage/requests/viewImage.test.ts` › `anyone may ask: the guard passes a plugin's widget on, and the answer holds it to the app's media` · *open-lore*: `serene-pub/src/lib/client/components/sessionPage/requests/openLore.test.ts` › `points the panel at the target, then opens it` · *prompt-details*: `serene-pub/src/lib/client/components/sessionPage/requests/promptDetails.test.ts` › `shows the line's recorded prompt` · *inspect-run*: `serene-pub/src/lib/client/components/sessionPage/requests/inspectRun.test.ts` › `refuses a viewer who is not an admin, in words, before looking anything up` · *pick-turn*: `serene-pub/src/lib/client/components/sessionPage/requests/pickTurn.test.ts` › `opens the turn picker, whatever the params` · *change-sprite*: `serene-pub/src/lib/client/components/sessionPage/requests/changeSprite.test.ts` › `anyone may ask: the guard passes a plugin's widget on; the control rule is the answer's` · *actions-seen*: `serene-pub/src/lib/client/components/sessionPage/requests/actionsSeen.test.ts` › `core only: a plugin's widget is refused in words and no mark is cleared` · *summarize*: `serene-pub/src/lib/client/components/sessionPage/requests/summarize.test.ts` › `core only: a plugin's widget is refused in words before anything is selected` · *send*: `serene-pub/src/lib/client/components/sessionPage/requests/send.test.ts` › `🚧 D4: a plugin's send opens behind the channel write grant, on a channel it declares` · *draft*: `serene-pub/src/lib/client/components/sessionPage/requests/draft.test.ts` › `🚧 D4: refused without the channel write grant, answered with it; core's always` · *switch-persona*: `serene-pub/src/lib/client/components/sessionPage/requests/switchPersona.test.ts` › `core only: a plugin's widget is refused in words and no persona changes` · *add-persona*: `serene-pub/src/lib/client/components/sessionPage/requests/addPersona.test.ts` › `core only: a plugin's widget is refused in words and no modal opens` · *fire-turn*: `serene-pub/src/lib/client/components/sessionPage/requests/fireTurn.test.ts` › `core only: a plugin's widget is refused in words and no turn fires` · *decide-proposal*: `serene-pub/src/lib/client/components/sessionPage/requests/decideProposal.test.ts` › `core only: a plugin's widget is refused in words and nothing is decided` · 🚧 *scene-open*: `serene-pub/src/lib/client/components/sessionPage/requests/sceneBoundaries.test.ts` › `opens a scene at the line, on the line's own lane, for the page's session` · *scene-close*: `serene-pub/src/lib/client/components/sessionPage/requests/sceneBoundaries.test.ts` › `ends the open scene at the line, or at its lane's newest line` · *scene-move*: `serene-pub/src/lib/client/components/sessionPage/requests/sceneBoundaries.test.ts` › `moves a live scene's opening, and a closed one's end` · *scene-rename*: `serene-pub/src/lib/client/components/sessionPage/requests/sceneBoundaries.test.ts` › `saves the trimmed name; a blank one clears it` · *scene-remove*: `serene-pub/src/lib/client/components/sessionPage/requests/sceneBoundaries.test.ts` › `asks first; the lane's first scene is deleted on yes, kept on no` · *the conversation's asks*: `sdk-tests/coreConversationScenes.test.ts` › `Start and End scene here ask the host; a refusal is said under the line` · *summarize-scenes*: `serene-pub/src/lib/client/components/sessionPage/requests/summarizeScenes.test.ts` › `names the scenes asked for, or none for every scene with no summary yet, and says how many were queued` · *decide-scene-cue*: `serene-pub/src/lib/client/components/sessionPage/requests/decideSceneCue.test.ts` › `decides the cue as asked and resolves with the scene it opened, or null` · *harness*: `sdk-tests/componentHarness.test.ts` › `the test answers a component's requests as the page would, and every ask is logged` |
-| **Scoped sections and grants** | `WIDGET_SCOPED_SECTIONS` @experimental | `session:full` (the dossier, `SessionDossierV1`), `session:state`, `persona` (the viewer's own, cut from the cast), `characters` and `lore` (the grant marker `{ granted: true }`), each posted only to a box granted it | `sdk-tests/widgetSections.test.ts` › `names each scope and the section it is posted as — session:state among them (R72)` · `serene-pub/src/lib/client/components/surfaces/panel.dom.test.svelte.ts` › `is posted persona cut from the cast, and lore as its grant marker — and neither ungranted` · `sdk-tests/componentHarness.test.ts` › `a plugin's box is posted only the scoped sections its grants cover; core's box every one` · `sdk-tests/componentHarness.test.ts` › `a component is told which of its scopes were granted: not granted is said, never left as loading` · `serene-pub/src/lib/client/components/surfaces/panel.dom.test.svelte.ts` › `is posted its granted section by the table's name` |
+| **Scoped sections and grants** | `WIDGET_SCOPED_SECTIONS` @experimental | `session:full` (the dossier, `SessionDossierV1`; 🚧 its optional `runningRoutineNames` — the session's routines running past the host's short delay, names only — feeds the turn line's background line), `session:state`, `persona` (the viewer's own, cut from the cast), `characters` and `lore` (the grant marker `{ granted: true }`), each posted only to a box granted it | `sdk-tests/widgetSections.test.ts` › `names each scope and the section it is posted as — session:state among them (R72)` · `serene-pub/src/lib/client/components/surfaces/panel.dom.test.svelte.ts` › `is posted persona cut from the cast, and lore as its grant marker — and neither ungranted` · `sdk-tests/componentHarness.test.ts` › `a plugin's box is posted only the scoped sections its grants cover; core's box every one` · `sdk-tests/componentHarness.test.ts` › `a component is told which of its scopes were granted: not granted is said, never left as loading` · `serene-pub/src/lib/client/components/surfaces/panel.dom.test.svelte.ts` › `is posted its granted section by the table's name` |
 | **Person-press gate** | `PERSON_GATED_CORE_VERBS`, `PERSON_PRESS_WINDOW_MS` @experimental | One table, read by both the page and the harness | `sdk-tests/componentHarnessPage.test.ts` › `a plugin box's unprompted invoke of a gated verb is refused; a clicked one passes` · `sdk-tests/componentHarnessKeys.test.ts` › `a person's Enter on a keyed input opens the box's invoke gate, as on the page; a raised key alone never does` · `serene-pub/src/lib/client/components/host/componentMount.dom.test.ts` › `a plugin's press is judged by its gate — no person behind it, no edit` |
 | **builtAgainst compatibility** | `ComponentBuiltAgainst`, `componentBuiltAgainstFinding` @experimental | `serene-pub build` records it. The host checks it for package components and for authored components | `sdk-tests/componentBuiltAgainst.test.ts` › `serene-pub build records builtAgainst on every component entry` · `sdk-tests/componentBuiltAgainst.test.ts` › `a vocabulary major the host lacks is refused; a newer minor mounts` · `sdk-tests/componentBuiltAgainst.test.ts` › `the harness refuses to mount a component built for a protocol this host does not speak` · *package*: `serene-pub/src/lib/server/components/compat.test.ts` › `today's record and no record mount; another protocol or an unreadable record is refused by name` · *authored*: `serene-pub/src/lib/server/components/compat.test.ts` › `judged off the stored fingerprint; one from before the record mounts` |
 | **Clone and drift** | `cloneCoreComponent`, `driftReport` @experimental · `ComponentDecl.basedOn` @experimental | `serene-pub clone`, `serene-pub drift`, and the in-app clone with its core-changed banner | *clone*: `sdk-tests/cliClone.test.ts` › `writes every source file under components/<as>/ with its path kept, and a based-on.json` · *drift*: `sdk-tests/cliClone.test.ts` › `behind: lists the files core changed, added and removed, and flags the ones edited here too` · *in-app clone*: `serene-pub/src/lib/server/sockets/components.int.test.ts` › `a clone is a NEW widget: its own owner, basedOn the core source, core's declaration copied, compiled, off and unreviewed` · *in-app drift*: `serene-pub/src/lib/client/components/componentEditor/componentEditor.test.ts` › `shows only when core's source hash moved since the clone` |

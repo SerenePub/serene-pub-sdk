@@ -44,9 +44,11 @@ import {
 /**
  * 🚧 **Minimal** — the roleplay Chat's preset until 2026-10-19 (the app's
  * migration re-keys `core-chat-default` to it, so a migrated Chat session is
- * born of it): one call a turn; the clock moves on a few minutes each
- * round (the round tick, the session's round worth) and nothing else changes
- * unless the person changes it, and a story may start with nobody in it.
+ * born of it): one call a turn; on a lorebook with a timeline, the clock
+ * moves on a few minutes each round (the round tick, the session's round
+ * worth) and nothing else changes unless the person changes it, and a story
+ * may start with nobody in it. 🚧 It starts a session on its own notes
+ * undated (`defaults.timeline: false`).
  * Story's defaults with the five routines dropped (the reckoning, the sweep, the pictures, the scenes routine and the scene summaries routine), the reply not reading the scene (it adds to the
  * prompt; *Read the lorebook* stays on — it costs no call, and a migrated
  * session read its lorebook into every reply), and — with no reckoning to
@@ -58,7 +60,8 @@ const storyMinimalPreset = (): PresetInput => {
 		slug: "story-minimal",
 		genre: storyGenre,
 		label: "Minimal",
-		description: "Just the story: one model call a turn. The clock moves on a few minutes each round; nothing else changes unless you change it.",
+		description: "Just the story: one model call a turn. On a lorebook with a timeline, the clock moves on a few minutes each round; nothing else changes unless you change it.",
+		defaults: { timeline: false },
 		drop: [r.reckoning, r.sweep, r.illustrate, r.scenes, r.sceneSummaries],
 		change: [{ of: r.reply, values: { reading: { params: { scene: false } } } }],
 		callsPerTurn: 1,

@@ -103,6 +103,27 @@ export function formatVariableLayoutReference(parts: VariableLayoutReferencePart
 export const VARIABLE_LAYOUT_HELPER = 'layout'
 
 /**
+ * 🚧 The helper (Handlebars) and filter (Liquid) that print a date value:
+ * `{{formatDate date}}`, `{{ date | formatDate }}`. Prints from the value
+ * alone (the calendar's spelling when it carries names); prints nothing for
+ * null or a value of the wrong shape. Named apart from the `date` field
+ * because a Handlebars `{{date}}` inside a row would call a helper named
+ * `date`, and Liquid already has a `date` filter.
+ * @experimental
+ */
+export const FORMAT_DATE_HELPER = 'formatDate'
+
+/**
+ * 🚧 The helper / filter that prints a date delta: `{{formatDateDelta dateDelta}}`,
+ * `{{ dateDelta | formatDateDelta }}`. Prints from the value alone (sign, then
+ * year, month, day, time); prints nothing for null or a value of the wrong
+ * shape. Named apart from the `dateDelta` field for the reason
+ * `FORMAT_DATE_HELPER` is.
+ * @experimental
+ */
+export const FORMAT_DATE_DELTA_HELPER = 'formatDateDelta'
+
+/**
  * One layout a variable offers, as a `layout` call's completion and hover
  * list it, and as the template check accepts it
  * (`TemplateCheckOptions.variableLayoutOffers`).

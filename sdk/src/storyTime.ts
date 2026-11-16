@@ -44,6 +44,50 @@ export interface StoryTime {
 }
 
 /**
+ * 🚧 One part of a date value: its number, and the calendar's name for it when
+ * the calendar names one.
+ * @experimental
+ */
+export interface StoryDatePart {
+	number: number
+	name?: string
+}
+
+/**
+ * 🚧 A story date as a layout reads it (owner 2026-11-15). The same value on
+ * every dated row and on the current date, so a layout prints all of them one
+ * way. `name` comes only from the lorebook's calendar and is absent where it
+ * names nothing (free-form: no names). The value carries everything needed to
+ * print it; a layout has no calendar.
+ * @experimental
+ */
+export interface StoryDateValue {
+	/** `name`: the era-spelled year (`Year 412 AR`), only under a declared calendar. */
+	year: StoryDatePart
+	/** `name`: the month's name. */
+	month: StoryDatePart | null
+	/** `name`: the weekday. */
+	day: StoryDatePart | null
+	time: { hour: number; minute: number } | null
+}
+
+/**
+ * 🚧 How far a row's date is from the session's current date: row minus now.
+ * Magnitudes carry no names (a month name labels a position, not a length). A
+ * part is `null` where it was not compared or could not be known, never 0 for
+ * "unknown".
+ * @experimental
+ */
+export interface StoryDateDelta {
+	sign: -1 | 0 | 1
+	/** Non-negative. */
+	year: number
+	month: number | null
+	day: number | null
+	time: { hour: number; minute: number } | null
+}
+
+/**
  * The range each part of a story time takes on EVERY rung of the calendar —
  * the free-form rule, and the one validity definition for a stored date.
  *

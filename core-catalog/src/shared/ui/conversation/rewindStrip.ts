@@ -41,16 +41,19 @@ export interface RewindStripState {
 	shown: boolean
 	back: RewindPressState
 	forward: RewindPressState
-	/** How many turns are ahead. */
+	/** How many presses are ahead. */
 	ahead: number
-	/** "2 turns ahead"; empty with none. */
+	/** "2 turns ahead", or "2 messages ahead" where the genre steps by message; empty with none. */
 	aheadText: string
 	/** The composer's note while rewound — "2 turns ahead will be replaced if you write now." — or null. */
 	replaceText: string | null
+	/** What one press takes: the header's labels say *Back one message* or *Back one turn* by it. */
+	step: 'message' | 'turn'
 }
 
-/** "1 turn ahead" · "2 turns ahead". @experimental */
-export const turnsAheadText = (n: number): string => (n > 0 ? `${n} ${n === 1 ? 'turn' : 'turns'} ahead` : '')
+/** "1 turn ahead" · "2 turns ahead", or "1 message ahead" · "2 messages ahead" where one press takes a message. @experimental */
+export const turnsAheadText = (n: number, step: 'message' | 'turn' = 'turn'): string =>
+	n > 0 ? `${n} ${step === 'message' ? (n === 1 ? 'message' : 'messages') : n === 1 ? 'turn' : 'turns'} ahead` : ''
 
 /** "your line and 3 replies (Ash, Birch)" · "2 lines and 3 replies (Ash, Birch)" · "2 lines" · "the newest message (Ash)" · "the newest message (Ash) and 1 line filed on it" · "your line". */
 const backTakesText = (t: NonNullable<ConversationRewindV1['backTakes']>): string => {
@@ -82,6 +85,7 @@ export function rewindStripState(input: {
 }): RewindStripState {
 	const r = input.rewind
 	const ahead = r && r.ahead > 0 ? Math.trunc(r.ahead) : 0
+	const step = r?.step === 'message' ? 'message' : 'turn'
 	const press = (serverReason: string | null | undefined): RewindPressState => {
 		const reason = !input.isOwner
 			? REWIND_STRIP_REASONS.notOwner
@@ -97,7 +101,8 @@ export function rewindStripState(input: {
 		back,
 		forward: press(r?.forward),
 		ahead,
-		aheadText: turnsAheadText(ahead),
-		replaceText: r && ahead > 0 && input.story ? `${turnsAheadText(ahead)} will be replaced if you write now.` : null,
+		aheadText: turnsAheadText(ahead, step),
+		replaceText: r && ahead > 0 && input.story ? `${turnsAheadText(ahead, step)} will be replaced if you write now.` : null,
+		step,
 	}
 }

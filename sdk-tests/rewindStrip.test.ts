@@ -136,6 +136,14 @@ test('the strip state: the host’s reasons, the owner rule, a reply being writt
 	assert.equal(side.replaceText, null)
 	assert.equal(turnsAheadText(0), '')
 	assert.equal(turnsAheadText(1), '1 turn ahead')
+	// Where one press takes a message (Story), the words say so; absent, `turn`.
+	assert.equal(turnsAheadText(1, 'message'), '1 message ahead')
+	assert.equal(turnsAheadText(2, 'message'), '2 messages ahead')
+	assert.equal(fresh.step, 'turn')
+	const byMessage = rewindStripState({ rewind: { ahead: 2, back: null, forward: null, step: 'message' }, isOwner: true, generating: false, story: true })
+	assert.equal(byMessage.step, 'message')
+	assert.equal(byMessage.aheadText, '2 messages ahead')
+	assert.equal(byMessage.replaceText, '2 messages ahead will be replaced if you write now.')
 })
 
 test('the composer draws no strip — Back and Forward are the header’s — and no note with nothing ahead', { timeout: 120_000 }, async () => {

@@ -309,6 +309,9 @@ export interface TemplateFinding {
  *   and a quoted layout reference (`{{{layout characters "core/json@1"}}}`).
  * - 🚧 `unknown-layout` — a layout reference that is malformed, or that the
  *   key's variable does not offer.
+ * - 🚧 `shape-mismatch` — a template that treats a typed value as a shape it
+ *   is not (an object printed bare, `each` over a non-list, `@key` over a
+ *   list, `formatDate` of a non-date). Always a warning, never refused.
  * @experimental
  */
 export type TemplateFindingKind =
@@ -318,6 +321,7 @@ export type TemplateFindingKind =
 	| 'unknown-helper'
 	| 'layout-argument'
 	| 'unknown-layout'
+	| 'shape-mismatch'
 
 /**
  * What a host's engines register, as names — the checker's input

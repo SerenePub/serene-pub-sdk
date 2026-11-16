@@ -403,3 +403,18 @@ describe('🚧 rulesetFit weighs countsTime against keepsTime', () => {
 		assert.throws(() => genre('test.age:genre/bad', { name: { en: 'X' }, family: 'test', keepsTime: 'sometimes' as never } as never), /keepsTime/)
 	})
 })
+
+describe('🚧 a genre\'s timeline mandate', () => {
+	const base = { name: { en: 'X' }, family: 'test' } as never
+	test('refuses a mandate without story time, and any value but required', () => {
+		assert.throws(() => genre('test.mandate:genre/a', { ...(base as object), timeline: 'required' } as never), /timeline: 'required' needs keepsTime: 'story'.*left out/)
+		assert.throws(() => genre('test.mandate:genre/b', { ...(base as object), keepsTime: 'real', timeline: 'required' } as never), /needs keepsTime: 'story'.*"real"/)
+		assert.throws(() => genre('test.mandate:genre/c', { ...(base as object), keepsTime: 'story', timeline: 'optional' } as never), /timeline: 'required', or leave it out/)
+	})
+	test('stores a mandate beside story time; a genre that says nothing has no key', () => {
+		const g = genre('test.mandate:genre/d', { ...(base as object), keepsTime: 'story', timeline: 'required' } as never)
+		assert.equal(g.timeline, 'required')
+		assert.equal('timeline' in genre('test.mandate:genre/e', { ...(base as object), keepsTime: 'story' } as never), false)
+		assert.equal('timeline' in genre('test.mandate:genre/f', base), false)
+	})
+})

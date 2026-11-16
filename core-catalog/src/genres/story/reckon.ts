@@ -50,6 +50,7 @@ import {
 	modelCall,
 	on,
 	scriptStep,
+	sibling,
 	textPart,
 	type BranchOf,
 	type NodeOn,
@@ -65,8 +66,13 @@ import {
 	type ReckonTerms,
 } from '../../shared/reckoning.js'
 import type { SweepDue } from './sweep.js'
-import { fileLore } from '../../shared/lore.js'
-import { characterLoreEntryType, locationEntryType, worldLoreEntryType } from '../../registry/entries.js'
+import { ENTRIES_NAMED_BRIEF_SCRIPT, fileLore } from '../../shared/lore.js'
+import {
+	bareEntryTypeId,
+	characterLoreEntryType,
+	locationEntryType,
+	worldLoreEntryType,
+} from '../../registry/entries.js'
 
 // 🚧 The reckoning's grammar, scripts and branch are every reckoning's (`shared/reckoning.ts`,
 // 2026-10-23, PLAN-genres-seams S5: the Lair's keeper is the same graph); re-exported from their old home.
@@ -380,6 +386,7 @@ type SweepSorted = ChainBuilder<
 	{
 		input: OutPortsOf<ReturnType<typeof C.routine.v1>>
 		'sweep.due.swept': OutPortsOf<ReturnType<typeof C.runScript.v1>>
+		'sweep.due.named': OutPortsOf<ReturnType<typeof C.entriesNamed.v1>>
 	},
 	'sweep.due'
 >
@@ -397,6 +404,8 @@ const entryWrites = <B extends SweepSorted>(
 	entryType: EntryDescriptor<string>,
 	noun: string,
 	max: number,
+	/** 🚧 Each item is matched by name against what the model was shown (`named`): updates, never children. */
+	known?: true,
 ): B => {
 	const sweep: SweepSorted = c
 	sweep.junction(key, { on: ($) => $.swept.main }, (j) => {
@@ -411,6 +420,8 @@ const entryWrites = <B extends SweepSorted>(
 				entryType,
 				writeLabel: mode === 'full' ? `File the ${noun}` : `Hold the ${noun} for review`,
 				review: mode === 'review' ? review : undefined,
+				matchByName: known === true,
+				shown: known ? ($) => $.sweep.due.named.ids : undefined,
 			})
 		}
 		return j
@@ -422,31 +433,67 @@ const entryWrites = <B extends SweepSorted>(
 
 /** The sweep's branch — `sweep.due.*`; `review` collects the write steps the declared defaults hold at the review gate. @internal */
 export const sweepBranch = (s: SweepDue, w: Wiring, review: NodeOn[]): Plus<SweepDue, 'sweepWrite', OutPortsOf<ReturnType<typeof C.generateJson.v1>>> => {
-	const read = s.query('state', ($) => C.sessionState.v1({ scope: $.input.sessionScope }), {
+	const state = s.query('state', ($) => C.sessionState.v1({ scope: $.input.sessionScope }), {
 		expose: { label: 'The world as it stands', status: 'Looking back over the story' },
 	})
+	/** The sweep's write, sized: the entries the lines name are shown within its share of the window. */
+	const budgeted = state.task('contextBudget', ($) =>
+		C.contextBudget.v1({
+			sampling: slot.samplingOf(sibling($.state, 'sweepWrite')),
+			connection: slot.connectionOf(sibling($.state, 'sweepWrite')),
+			params: slot.params(),
+		}),
+	)
+	const read = budgeted.query(
+		'named',
+		($) =>
+			C.entriesNamed.v1({
+				scope: $.input.sessionScope,
+				messages: $.history.messages,
+				budget: $.contextBudget.available,
+				params: slot.params(),
+			}),
+		{ expose: { label: 'What is already kept', status: 'Looking back over the story' } },
+	)
+	w.params.push([
+		on(read, 'named'),
+		{ entryTypes: [bareEntryTypeId(worldLoreEntryType), bareEntryTypeId(characterLoreEntryType)] },
+	])
+	const cribText = textPart(
+		scriptStep(read, w, 'crib', STORY_SWEEP_CRIB_SCRIPT.seedKey, ($) => ({
+			session: $.input.session,
+			state: $.state.state,
+			modes: $.duties.modes,
+			check: $.duties.sceneCheck,
+			history: $.history.messages,
+		}), 'What the sweep is asked', 'Looking back over the story'),
+		w,
+		'cribText',
+		($) => $.crib.main,
+		'crib',
+		'The world, as text',
+	)
+	const briefed = textPart(cribText, w, 'brief', ($) => $.crib.main, 'brief', 'What to look for')
+	/** What the lines name that the story already keeps, laid under the brief (`lore` and `cast` only). */
+	const shown = textPart(
+		scriptStep(briefed, w, 'briefShown', ENTRIES_NAMED_BRIEF_SCRIPT.seedKey, ($) => ({
+			brief: $.brief.text,
+			entries: $.named.main,
+			modes: $.duties.modes,
+			duties: ['lore', 'cast'],
+			lists: {
+				[bareEntryTypeId(worldLoreEntryType)]: 'lore',
+				[bareEntryTypeId(characterLoreEntryType)]: 'cast',
+			},
+		}), 'What to look for, and what is kept', 'Looking back over the story'),
+		w,
+		'briefText',
+		($) => $.briefShown.main,
+		'brief',
+		'What to look for, and what is kept',
+	)
 	const cribbed = jsonPart(
-		textPart(
-			textPart(
-				scriptStep(read, w, 'crib', STORY_SWEEP_CRIB_SCRIPT.seedKey, ($) => ({
-					session: $.input.session,
-					state: $.state.state,
-					modes: $.duties.modes,
-					check: $.duties.sceneCheck,
-					history: $.history.messages,
-				}), 'What the sweep is asked', 'Looking back over the story'),
-				w,
-				'cribText',
-				($) => $.crib.main,
-				'crib',
-				'The world, as text',
-			),
-			w,
-			'brief',
-			($) => $.crib.main,
-			'brief',
-			'What to look for',
-		),
+		shown,
 		w,
 		'fields',
 		($) => $.crib.main,
@@ -455,7 +502,7 @@ export const sweepBranch = (s: SweepDue, w: Wiring, review: NodeOn[]): Plus<Swee
 	)
 	const asked = modelCall(cribbed, w, 'sweep', {
 		prompt: STORY_PROMPT_KEYS.sweep,
-		brief: ($) => $.brief.text,
+		brief: ($) => $.briefText.text,
 		crib: ($) => $.cribText.text,
 		fields: ($) => $.fields.main,
 		cast: ($) => $.cast.cast,
@@ -475,8 +522,8 @@ export const sweepBranch = (s: SweepDue, w: Wiring, review: NodeOn[]): Plus<Swee
 		modes: $.duties.modes,
 		check: $.duties.sceneCheck,
 	}), 'What the sweep found, sorted', 'Looking back over the story')
-	const lored = entryWrites(sorted, w, review, 'lore', worldLoreEntryType, 'lore entry', 6)
-	const peopled = entryWrites(lored, w, review, 'cast', characterLoreEntryType, 'person', 4)
+	const lored = entryWrites(sorted, w, review, 'lore', worldLoreEntryType, 'lore entry', 6, true)
+	const peopled = entryWrites(lored, w, review, 'cast', characterLoreEntryType, 'person', 4, true)
 	const placed = entryWrites(peopled, w, review, 'scenes', locationEntryType, 'location', 4)
 	/** The world's state — changes on the world, applied on Full, proposed on Review. */
 	const worlded = placed.junction('world', { on: ($) => $.swept.main }, (j) => {

@@ -32,6 +32,7 @@ import { STORY_SCRIPTS } from '../genres/story/reckon.js'
 import { UNPROMPTED_MODES_SCRIPT } from '../factories/turnOrder.js'
 import { LAIR_SCRIPTS } from '../genres/lair/scripts.js'
 import { WEATHER_PICK_SCRIPT } from '../shared/weather.js'
+import { ENTRIES_NAMED_BRIEF_SCRIPT } from '../shared/lore.js'
 
 export type { CoreScriptSeed }
 
@@ -68,4 +69,6 @@ export const CORE_SCRIPTS: readonly CoreScriptSeed[] = Object.freeze([
 	...LAIR_SCRIPTS,
 	// 🚧 The weather's daily pick (shared/weather.ts, M0 T5): core:spec/weather.
 	WEATHER_PICK_SCRIPT,
+	// 🚧 What a lore-writing step shows the model of what the session already keeps (shared/lore.ts).
+	ENTRIES_NAMED_BRIEF_SCRIPT,
 ])

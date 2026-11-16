@@ -125,6 +125,21 @@ describe('P5 · templateFit', () => {
 		)
 	})
 
+	test('a shape-mismatch is shown as a warning and never refuses, even when a host lists it', () => {
+		const doc = compile(riddleSpec())
+		const template = { engine: handlebars.id, source: `${GOOD}\n{{{budget}}}` }
+		for (const refuse of [undefined, ['shape-mismatch' as const, 'unknown-name' as const]]) {
+			const fit = templateFit(doc, 'speakPrompt', template, {
+				...checking,
+				...(refuse ? { refuse } : {}),
+			})
+			assert.equal(fit.refusals.length, 0)
+			const shapes = fit.warnings.filter((w) => w.kind === 'shape-mismatch')
+			assert.ok(shapes.some((w) => w.path === 'budget'))
+			assert.ok(shapes.every((w) => w.severity === 'warning'))
+		}
+	})
+
 	test('a clean template has no refusals', () => {
 		const doc = compile(riddleSpec())
 		const fit = templateFit(

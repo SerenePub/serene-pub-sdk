@@ -141,6 +141,14 @@ original never changes. A **zone type** says where entries sit: whose it is (`ow
 character, the world, each place), what it `holds`, a `limit`, whether order matters (`ordered`), and
 who sees what is in it (`visibility`). Moving an entry from one zone to another is what reveals it.
 
+🚧 An entry type may say what an entry a session **creates** starts with: `defaultBeginning`
+(`'perpetual'`, true since always, or `'began'`, true from the session's story date) and
+`defaultDecayRate` (0, a fact, up to 1) — `{ id: 'keepsake', defaultBeginning: 'began', defaultDecayRate: 0.2, … }`.
+They apply only to an entry a session creates, once, at creation; a person's later change always
+wins, and one that says neither is perpetual with a rate of 0. The Beginning is set only when the
+session reads at a story date on a lorebook with its timeline on. The writing step's own params
+override them.
+
 🚧 A **relational** entry type is a tie, and says what its far end may be (`farEnd`: `person`,
 `place` or any `entry`). Its sides are worked out from the ends: a person to a person has two,
 each person holding their own (the lorebook graph's two perspective rows); anything else has

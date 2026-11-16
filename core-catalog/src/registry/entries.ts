@@ -137,7 +137,10 @@ export const worldLoreEntryType = describeEntryType({
 	render: "core:var/world-lore@1",
 	sourceKind: "worldLore",
 	exportKey: "world",
-	amendMode: "amend"
+	amendMode: "amend",
+	// 🚧 What an entry a session creates starts with (applied at creation only).
+	defaultBeginning: "perpetual",
+	defaultDecayRate: 0
 })
 
 /**
@@ -178,7 +181,10 @@ export const characterLoreEntryType = describeEntryType({
 	render: "core:var/character-lore@1",
 	sourceKind: "characterLore",
 	exportKey: "character",
-	amendMode: "amend"
+	amendMode: "amend",
+	// 🚧 What an entry a session creates starts with (applied at creation only).
+	defaultBeginning: "perpetual",
+	defaultDecayRate: 0
 })
 
 /**
@@ -396,7 +402,10 @@ export const locationEntryType = describeEntryType({
 	// is candidates scored against `undefined` and dropped with a green suite.
 	sourceKind: "worldLore",
 	exportKey: "location",
-	amendMode: "amend"
+	amendMode: "amend",
+	// 🚧 What an entry a session creates starts with (applied at creation only).
+	defaultBeginning: "perpetual",
+	defaultDecayRate: 0
 })
 
 /**
@@ -509,7 +518,10 @@ export const itemEntryType = describeEntryType({
 	render: "core:var/world-lore@1",
 	sourceKind: "worldLore",
 	exportKey: "item",
-	amendMode: "amend"
+	amendMode: "amend",
+	// 🚧 What an entry a session creates starts with (applied at creation only).
+	defaultBeginning: "began",
+	defaultDecayRate: 0
 })
 
 /**

@@ -603,8 +603,6 @@ export const storyGenre = genre(STORY_GENRE_ID, {
 		 */
 		/** Begins scenes by itself through the scenes routine (owner 2026-11-12); a session's own setting still wins. */
 		scenes: { mode: "automatic", place: { stateKey: "location" }, first: true, castRefresh: true },
-		/** Back takes one message per press in Story (owner 2026-11-04, playtest §0-A); the Lair and the Crawler keep the turn. */
-		history: { settle: "on-commit", back: "message" },
 		/** The session settings form's own sections (§4.11): declared, never automatic. */
 		scenario: true,
 		tags: true,
@@ -662,6 +660,11 @@ export const storyGenre = genre(STORY_GENRE_ID, {
 			// (an action registration carries none: Full), never the reckoning's.
 		}
 	},
+	/**
+	 * Back takes one message per press in Story (owner 2026-11-04, playtest §0-A); the Lair and the Crawler keep the turn.
+	 * A genre property, beside `shape`, never inside it: `genre()` reads `history` here and nowhere else.
+	 */
+	history: { settle: "on-commit", back: "message" },
 	// 🚧 No slots, no sheet (RF fix 8): the session's rules bring its attributes;
 	// the host keeps where and when (the scene's place, the story clock).
 	events: {
@@ -1175,6 +1178,7 @@ export const lairGenre = genre(LAIR_GENRE_ID, {
 	name: { en: "Lair" },
 	family: "adventure",
 	keepsTime: "story",
+	timeline: "required",
 	members: "group",
 	/**
 	 * 🚧 The session owner changes anything on anyone's sheet by hand, the
@@ -1546,6 +1550,7 @@ export const dungeonCrawlerGenre = genre(DUNGEON_CRAWLER_GENRE_ID, {
 	name: { en: "Dungeon Crawler" },
 	family: "adventure",
 	keepsTime: "story",
+	timeline: "required",
 	members: "group",
 	/**
 	 * 🚧 The session owner changes sheets as the rules say (owner ruling

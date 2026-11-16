@@ -29,6 +29,15 @@ The `entryType` param says what kind of entry the write makes. Declare the type 
 the declared object to the builders; they write its id into the pipeline's declared defaults.
 An entry type nobody declared is refused with the declared types named, never coerced into world lore.
 
+## Beginning and decay of a new entry (🚧)
+
+Two more params say what an entry this step **creates** starts with: `defaultBeginning`
+(`perpetual`, or `began` at the session's story date) and `defaultDecayRate` (0, a fact, up to 1).
+They are params, never ports, so a model's output cannot reach them; a preset may set them. The
+layers are the entry type's default, then these params (as declared, or as a preset sets them); left empty, the layer below decides. They apply on creation only, never to a
+match, an update or a history day, and the Beginning only when the session reads at a story date
+on a lorebook with its timeline on.
+
 ## Summary or change
 
 Pass `sources` when the entry is a summary of the story; leave it off when it is a change in it.
@@ -46,6 +55,12 @@ The host keeps every message a run read; naming one the run never read writes an
 `match` finds the entry first — by `entryId`, by `name` or by `key`, within this write's own entry type — and updates it; when two entries answer, the write is refused, naming both, so you can retry with `entryId`.
 
 Use it for the entry that should exist once, such as a running summary kept as world lore (or in the session annex), never as history.
+
+### Showing the model what exists (🚧)
+
+A step that asks a model for lore can show it what the session already keeps, so the model updates an entry instead of writing a second one. Read `core:query/entries-named@1` over the rows the step read: it returns the entries whose name or one of whose keys appears in them, each with its whole text and whether a person wrote it (`byPerson`), and their `ids`. Show the model the rows (the seeded script `core:script/entries-named-brief` lays them out after a brief), then write each item with `match: { name }` and `shown` set to those `ids` (`fileLore`'s `matchByName` and `shown`).
+
+With `shown`, a name match is read this way: an entry the model was shown, found by its name, is rewritten with the write's content and keeps its own name; an entry of that name it was not shown keeps its text and gets the content as a new paragraph; a name that meets only another entry's key writes a new entry, with a note; two entries of the name write nothing for that item, with a note, and the run goes on; content the entry already says changes nothing. A change to an existing entry is held with the session (a lorebook's entry) or made in its notes (an own-book entry), and goes with its turn. The result is `matched: true, written: false` either way, so no created event fires.
 
 ## Filing under a cast member
 

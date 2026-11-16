@@ -473,6 +473,101 @@ export const varWorldLore = defineVariable({
 	},
 })
 
+const D = (en: string) => ({ en })
+
+/**
+ * 🚧 The date value every dated row and the current date carry (`StoryDateValue`).
+ * An object field constant, not a `VarType`. Names come only from the lorebook's
+ * calendar and are absent for a free-form book.
+ * @experimental
+ */
+export const STORY_DATE_FIELD: VarField = {
+	type: 'object',
+	description: D('A story date: year, and month, day and time of day where the date has them.'),
+	fields: {
+		year: {
+			type: 'object',
+			description: D('The story year.'),
+			fields: {
+				number: { type: 'number', description: D('The year number.') },
+				name: {
+					type: 'string',
+					optional: true,
+					description: D('The year spelled in the calendar’s era (`Year 412 AR`); absent for a free-form book.'),
+				},
+			},
+		},
+		month: {
+			type: 'object',
+			optional: true,
+			description: D('The month; absent when the date is only to a year.'),
+			fields: {
+				number: { type: 'number', description: D('The month number, from 1.') },
+				name: {
+					type: 'string',
+					optional: true,
+					description: D('The calendar’s name for the month; absent for a free-form book.'),
+				},
+			},
+		},
+		day: {
+			type: 'object',
+			optional: true,
+			description: D('The day of the month; absent when the date is only to a month or a year.'),
+			fields: {
+				number: { type: 'number', description: D('The day number, from 1.') },
+				name: {
+					type: 'string',
+					optional: true,
+					description: D('The weekday name; absent when the calendar has no week or the book is free-form.'),
+				},
+			},
+		},
+		time: {
+			type: 'object',
+			optional: true,
+			description: D('The time of day; absent when the date has none.'),
+			fields: {
+				hour: { type: 'number', description: D('The hour, 0–23.') },
+				minute: { type: 'number', description: D('The minute, 0–59.') },
+			},
+		},
+	},
+}
+
+/**
+ * 🚧 The date delta every dated row may carry (`StoryDateDelta`): the row's date
+ * minus the session's current date. An object field constant, not a `VarType`.
+ * @experimental
+ */
+export const STORY_DATE_DELTA_FIELD: VarField = {
+	type: 'object',
+	description: D('How far the row’s date is from the story’s current date: row minus now.'),
+	fields: {
+		sign: { type: 'number', description: D('-1 when the row is before the current date, 1 after, 0 when equal.') },
+		year: { type: 'number', description: D('Whole years apart, never negative.') },
+		month: {
+			type: 'number',
+			optional: true,
+			description: D('Months apart; absent where months were not compared or cannot be known.'),
+		},
+		day: {
+			type: 'number',
+			optional: true,
+			description: D('Days apart; absent where days were not compared or cannot be known.'),
+		},
+		time: {
+			type: 'object',
+			optional: true,
+			description: D('Hours and minutes apart; absent when a time of day was not compared.'),
+			fields: {
+				hour: { type: 'number', description: D('Hours apart.') },
+				minute: { type: 'number', description: D('Minutes apart.') },
+			},
+		},
+	},
+}
+
 /** @experimental */
 export const varHistory = defineVariable({
 	id: 'core:var/history@1',
@@ -481,13 +576,43 @@ export const varHistory = defineVariable({
 	// the chat so far, which is a different feature that does not exist here.
 	i18n: { name: { en: 'History entries' } },
 	description: {
-		en: 'Earlier events from the chat that fit the budget, newest first, keyed by date.',
+		en: "Earlier events from the story that fit the budget, newest first, each with its date and its distance from the story's current date.",
 	},
-	scope: { history: { type: 'record', of: { type: 'string' } } },
-	sample: {
-		'Year 412, Month 3': 'The caravan reached the wastes.',
-		'Year 412, Month 1': 'Ash left the Ashguard.',
+	scope: {
+		history: {
+			type: 'list',
+			of: {
+				type: 'object',
+				fields: {
+					date: {
+						...STORY_DATE_FIELD,
+						optional: true,
+						description: D('When the entry happened. History rows carry no time of day.'),
+					},
+					dateDelta: {
+						...STORY_DATE_DELTA_FIELD,
+						optional: true,
+						description: D(
+							'The entry’s distance from the story’s current date. Absent with no current date set, with the Timeline off, or when the present is only the newest history entry.',
+						),
+					},
+					content: { type: 'string', description: D('What happened.') },
+				},
+			},
+		},
 	},
+	sample: [
+		{
+			date: { year: { number: 412 }, month: { number: 3 }, day: null, time: null },
+			dateDelta: { sign: -1, year: 0, month: 2, day: null, time: null },
+			content: 'The caravan reached the wastes.',
+		},
+		{
+			date: { year: { number: 412 }, month: { number: 1 }, day: null, time: null },
+			dateDelta: null,
+			content: 'Ash left the Ashguard.',
+		},
+	],
 })
 
 // 🚧 Provisional. Not `history` (compiled, dated entries): these are the
@@ -508,6 +633,18 @@ export const varEarlierScenes = defineVariable({
 				fields: {
 					name: { type: 'string', description: { en: "The scene's name, as shown." } },
 					summary: { type: 'string', description: { en: "The scene's summary." } },
+					date: {
+						...STORY_DATE_FIELD,
+						optional: true,
+						description: D('The story clock, day and time when the scene opened; absent when it opened with no clock.'),
+					},
+					dateDelta: {
+						...STORY_DATE_DELTA_FIELD,
+						optional: true,
+						description: D(
+							'The scene’s distance from the story’s current date. Absent with no current date set, with the Timeline off, when the present is only the newest history entry, or when the scene has no date.',
+						),
+					},
 				},
 			},
 		},
@@ -516,10 +653,14 @@ export const varEarlierScenes = defineVariable({
 		{
 			name: 'Scene 1 · The ferry',
 			summary: 'Ash and Rell crossed the river at dusk and lost the mule to the current.',
+			date: { year: { number: 412 }, month: { number: 3 }, day: { number: 2 }, time: { hour: 18, minute: 30 } },
+			dateDelta: { sign: -1, year: 0, month: 0, day: 3, time: { hour: 1, minute: 0 } },
 		},
 		{
 			name: 'Scene 2 · Greyford',
 			summary: 'In Greyford the reeve refused them lodging until Rell paid in salt.',
+			date: { year: { number: 412 }, month: { number: 3 }, day: { number: 4 }, time: { hour: 9, minute: 0 } },
+			dateDelta: { sign: -1, year: 0, month: 0, day: 1, time: { hour: 10, minute: 30 } },
 		},
 	],
 })
@@ -789,54 +930,110 @@ export const varCurrentDate = defineVariable({
 		en: "The story's present date: the session's clock when it is set, else the present of the session's line, else the most recent history entry.",
 	},
 	/**
-	 * ⚠ Was `{ currentDate: { type: 'string' } }` with the sample
-	 * `'Year 412, Month 3'`, and the sample was **wrong** — the value arrived
-	 * pre-formatted by `formatDate` as `412-03`, so the preview showed a
-	 * rendering the prompt never contained. That is the failure mode a sample
-	 * exists to prevent, and it happened because the shape was a finished
-	 * string: nothing could disagree with the formatting, so nothing did.
-	 *
-	 * The parts travel separately now and the layout joins them, which is what
-	 * makes "state the date differently" a setting rather than a code change.
-	 * `month` and `day` are absent rather than null when the entry has no such
-	 * precision — `{{#if (isSet …)}}` is what a layout tests.
+	 * ⚠ The value is the same date value every dated row carries
+	 * (`StoryDateValue`), so a layout prints all of them one way. The calendar's
+	 * spelling is reached through the `name` of each part; there are no
+	 * pre-formatted fields. An earlier shape handed down a finished string and
+	 * its sample disagreed with the prompt, which is the failure a sample exists
+	 * to prevent.
 	 */
 	scope: {
 		currentDate: {
+			...STORY_DATE_FIELD,
+			description: D('The story’s present date.'),
+		},
+	},
+	sample: { year: { number: 412 }, month: { number: 3 }, day: { number: 5 }, time: null },
+})
+
+/**
+ * 🚧 The session's lorebook calendar, for a template that wants to tell the
+ * model how the calendar runs. Absent for a free-form book. The day's periods
+ * and the seasons are not declared here: their labels are `I18n`, which a
+ * `VarField` cannot type.
+ * @experimental
+ */
+export const varStoryCalendar = defineVariable({
+	id: 'core:var/story-calendar@1',
+	i18n: { name: { en: 'Story calendar' } },
+	description: {
+		en: "The session's lorebook calendar, for a template that wants to tell the model how the calendar runs; absent for a free-form book.",
+	},
+	scope: {
+		storyCalendar: {
 			type: 'object',
 			fields: {
-				year: { type: 'number', description: { en: 'The story year.' } },
-				month: {
+				months: {
+					type: 'list',
+					description: D('The months in order.'),
+					of: {
+						type: 'object',
+						fields: {
+							name: { type: 'string', description: D('The month’s name.') },
+							days: { type: 'number', description: D('How many days it has.') },
+						},
+					},
+				},
+				weekdays: {
+					type: 'list',
+					optional: true,
+					description: D('Weekday names in order; absent when the calendar has no week.'),
+					of: { type: 'string' },
+				},
+				firstWeekday: {
 					type: 'number',
 					optional: true,
-					description: { en: 'Absent when the entry is only dated to a year.' },
+					description: D('Which weekday (0-based) the first day of year 1 falls on.'),
 				},
-				day: {
-					type: 'number',
-					optional: true,
-					description: { en: 'Absent when the entry is only dated to a month.' },
-				},
-				hour: {
-					type: 'number',
-					optional: true,
-					description: { en: "The clock's hour (0–23), when the present has a time of day." },
-				},
-				minute: {
-					type: 'number',
-					optional: true,
-					description: { en: "The clock's minute, when the present has a time of day." },
-				},
-				label: {
+				yearLabel: {
 					type: 'string',
 					optional: true,
-					description: {
-						en: "The date spelled through the lorebook's calendar; absent when the book is free-form.",
+					description: D('The word before a year number.'),
+				},
+				leap: {
+					type: 'object',
+					optional: true,
+					description: D('The leap rule: one extra day in one month.'),
+					fields: {
+						every: { type: 'number', description: D('Every this many years.') },
+						month: { type: 'number', description: D('The month that gains the day, from 1.') },
+					},
+				},
+				eras: {
+					type: 'list',
+					optional: true,
+					description: D('The eras that spell the year count, in order.'),
+					of: {
+						type: 'object',
+						fields: {
+							name: { type: 'string', description: D('The era’s name.') },
+							start: {
+								type: 'number',
+								optional: true,
+								description: D('The first year it spells; absent for the first era.'),
+							},
+							backwards: {
+								type: 'boolean',
+								optional: true,
+								description: D('True when its year numbers count down.'),
+							},
+						},
 					},
 				},
 			},
 		},
 	},
-	sample: { year: 412, month: 3, day: 5 },
+	sample: {
+		months: [
+			{ name: 'Frostmoot', days: 30 },
+			{ name: 'Seedfall', days: 30 },
+			{ name: 'Highsun', days: 31 },
+		],
+		weekdays: ['Moonday', 'Toilday', 'Restday'],
+		firstWeekday: 0,
+		yearLabel: 'Year',
+		eras: [{ name: 'AR', start: null }],
+	},
 })
 
 // ── Samples ─────────────────────────────────────────────────────────────────

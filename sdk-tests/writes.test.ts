@@ -248,7 +248,7 @@ describe('the addition is additive', () => {
 		// Moved 2026-11-04 (build 3, ★T-2): the narrator field's label *Narrator's turn*. (was '184ecbc0022b8e')
 		// Moved 2026-11-05 (lane ed, B1): the create spec's `meta.genre` carries the genre's `settings` (owner sheet latitude); the app's specHashes pin moved the same day. (was '1251225374524a')
 		// Moved 2026-11-08 (image-gen playtest Q2, owner ruling): a `seats` junction after `seed` closes the main composer at create when no character or persona seat exists (lifted by the turn order's `emptyCast` gate); empty branches removed the same day. The app's specHashes pin moved with it. (was 'e5c4687fcf3f9')
-		assert.equal(canonicalHash(createStorySpec() as any), '2ccd9cc23d00f' /* moved 2026-11-12: Story declares `scenes.mode: 'automatic'`. Before, 2026-11-11: Story declares the round worth */)
+		assert.equal(canonicalHash(createStorySpec() as any), '1ceb1bd52f96e9' /* moved 2026-11-13: Story's `history` (Back one message per press) is a genre property now, out of `shape` where nothing read it. (was '2ccd9cc23d00f') */)
 		// Adventure's create spec retired 2026-10-19 (folded into Story; its
 		// last pin was '2b63bc55e3597'). 🚧 Chat, the assistant, is new: a
 		// fresh id that declares `writes`, so it is no witness to the claim

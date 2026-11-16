@@ -256,7 +256,9 @@ export interface SessionDossierV1 {
 	/**
 	 * 🚧 When this session's scenes are summarized (its scene settings):
 	 * under `never` no *Summarize* is offered — a scene divider's included.
-	 * Absent reads as `onRequest`.
+	 * Absent reads as `onRequest`. A session running the *Summarize finished
+	 * scenes* routine (`core:spec/scene-summaries`) reads `onRequest` whatever
+	 * is declared or stored.
 	 * @ruling PROPOSAL-live-scenes §5 (2026-10-13)
 	 */
 	sceneSummaryMode?: SceneSummaryMode
@@ -299,6 +301,14 @@ export interface SessionDossierV1 {
 	 * @experimental
 	 */
 	liveRunIds?: string[]
+	/**
+	 * 🚧 The names of this session's routines running now, one per run, as Routines names them —
+	 * a run shows only once it has lasted past the host's short delay, and never while it is
+	 * parked at a review gate. The turn line's left half says them when nothing else holds it.
+	 * Names only, never a run id. Absent reads as none.
+	 * @experimental
+	 */
+	runningRoutineNames?: string[]
 	/** Admins with context debugging on may open a line's prompt. */
 	debugPrompts: boolean
 	/**
@@ -396,8 +406,14 @@ export interface SessionDossierV1 {
  * @ruling owner 2026-10-23
  */
 export interface ConversationRewindV1 {
-	/** How many turns are rewound — "2 turns ahead". */
+	/** How many presses of Back are rewound — "2 turns ahead", "2 messages ahead". */
 	ahead: number
+	/**
+	 * 🚧 What one press of Back takes in this session's genre (`GenreDecl.history.back`): the
+	 * newest message, or the whole turn. The words follow it. Absent reads as `turn`.
+	 * @experimental
+	 */
+	step?: 'message' | 'turn'
 	/** Why Back is refused now, or null when it may be pressed. */
 	back: string | null
 	/** Why Forward is refused now, or null when it may be pressed. */

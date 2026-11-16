@@ -233,6 +233,7 @@ describe('P2 · Assemble’s renders is open', () => {
 			history: 'core:var/history@1',
 			earlierScenes: 'core:var/earlier-scenes@1',
 			currentDate: 'core:var/current-date@1',
+			storyCalendar: 'core:var/story-calendar@1',
 			clue: 'bandtest:var/clue@1',
 		})
 	})

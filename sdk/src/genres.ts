@@ -236,6 +236,10 @@ export interface GenreDecl {
 	/** 🚧 Which time this genre keeps — a story clock (`'story'`: Story, the Lair, the Dungeon Crawler), real time (`'real'`: the Guide, Chat) or neither (`'none'`). `rulesetFit` weighs a ruleset's functions' `countsTime` against it; left out, fit does not weigh time. */
 	readonly keepsTime?: 'story' | 'real' | 'none'
 	/**
+	 * 🚧 This genre's **timeline mandate**: it requires its sessions' new lorebooks to start with a timeline, so no preset may declare `defaults.timeline: false`. Only `'required'` exists (the vocabulary `uses.dice` has): the default is derived from `keepsTime` — `'story'` starts a new lorebook with a timeline; `'real'`, `'none'` or left out starts none. Needs `keepsTime: 'story'`. Not a lock on a session — a session on an undated lorebook still plays ("genres expect, never lock") — and not `keepsTime`. Absent when unstated.
+	 */
+	readonly timeline?: 'required'
+	/**
 	 * 🚧 What this genre **plays best with** (PLAN-genre-restructure §11; RF fix 8, owner ruling
 	 * 2026-10-23: "genres expect, never lock"): the verbs its scripts emit (or `'any'`), and the
 	 * attributes, entry types and zone types it reads by **tag** (`health`, `inventory`,
@@ -453,6 +457,8 @@ export interface GenreProps {
 	members?: 'solo' | 'group'
 	/** 🚧 Which time the genre keeps — see `GenreDecl.keepsTime`. */
 	keepsTime?: 'story' | 'real' | 'none'
+	/** 🚧 The genre requires new lorebooks to start with a timeline — see `GenreDecl.timeline`. */
+	timeline?: 'required'
 	/** 🚧 What the genre uses of a ruleset — see `GenreDecl.uses`. */
 	uses?: GenreUses
 	/** 🚧 The genre's defaults — its registrations and setting values; see `GenreDecl.defaults`. */
@@ -1195,6 +1201,12 @@ export function genre<const P extends GenreProps>(
 		throw new Error(`${id}.members: 'solo' or 'group' — not ${JSON.stringify(props.members)}`)
 	if (props.keepsTime !== undefined && props.keepsTime !== 'story' && props.keepsTime !== 'real' && props.keepsTime !== 'none')
 		throw new Error(`${id}.keepsTime: 'story', 'real' or 'none' — not ${JSON.stringify(props.keepsTime)}`)
+	if (props.timeline !== undefined && props.timeline !== 'required')
+		throw new Error(`${id}.timeline: 'required', or leave it out — not ${JSON.stringify(props.timeline)}`)
+	if (props.timeline === 'required' && props.keepsTime !== 'story')
+		throw new Error(
+			`${id}.timeline: 'required' needs keepsTime: 'story' — a genre that requires a timeline keeps story time (keepsTime is ${props.keepsTime === undefined ? 'left out' : JSON.stringify(props.keepsTime)})`,
+		)
 	const usesFound = genreUsesFindings(props.uses, `${id}.uses`)
 	if (usesFound.length) throw new Error(usesFound.join('\n'))
 	const handbookFound = handbookFindings(props.handbook, id)
@@ -1217,6 +1229,8 @@ export function genre<const P extends GenreProps>(
 		...(props.members === 'solo' ? { members: 'solo' as const } : {}),
 		// 🚧 absent when unstated, so a genre that says nothing hashes as it did.
 		...(props.keepsTime !== undefined ? { keepsTime: props.keepsTime } : {}),
+		// 🚧 absent when unstated, so a genre that says nothing hashes as it did.
+		...(props.timeline === 'required' ? { timeline: 'required' as const } : {}),
 		...(props.uses ? { uses: Object.freeze(JSON.parse(JSON.stringify(props.uses)) as GenreUses) } : {}),
 		// PLAN-layering D4: absent when unstated, so a genre that says nothing hashes as it did.
 		...(props.defaults ? { defaults: freezeGenreDefaults(props.defaults) } : {}),

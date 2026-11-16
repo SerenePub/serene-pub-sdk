@@ -621,3 +621,106 @@ test('a Chronicle with no lorebook draws nothing (owner R10)', { timeout: 120_00
 		await view.unmount()
 	}
 })
+
+describe('🚧 a lorebook with no timeline', () => {
+	const sc = (id: number, order: number): HistorySceneV1 => ({
+		id,
+		name: `Scene ${id}`,
+		lineCount: 3,
+		order,
+		summarized: false,
+		graphed: false,
+	})
+	const group = [{ date: null, label: '', scenes: [sc(5, 2), sc(3, 0), sc(4, 1)] }]
+	const open = {
+		id: 5,
+		name: null,
+		since: 'Friday, 2 March, Year 1',
+		lineCount: 2,
+		order: 2,
+		cast: [],
+	} as unknown as NonNullable<HistoryEntriesV1['openScene']>
+	const timeless = (over: Partial<HistoryEntriesV1> = {}) =>
+		answer({ timeline: false, unfiledDays: group, openScene: open, ...over })
+
+	test('the owner reads the session’s scenes in the answer’s order, and nothing dated', () => {
+		const v = chronicleView(timeless(), CHRONICLE_DEFAULTS, OWNER, t)
+		assert.equal(v.clock, null)
+		assert.equal(v.now, null)
+		assert.deepEqual(v.earlier, [])
+		assert.equal(v.earlierHead, null)
+		assert.equal(v.earlierMore, null)
+		assert.deepEqual(v.unfiled, [])
+		assert.equal(v.nowEmpty, null)
+		assert.equal(v.scenesEmpty, null)
+		assert.deepEqual(
+			v.scenes.map((s) => s.id),
+			[5, 3, 4],
+		)
+		assert.equal(v.openScene!.since, '')
+		assert.equal(v.canSummarize, true)
+		assert.notEqual(v.extend, null)
+	})
+
+	test('no clock whether the clock setting is on or off', () => {
+		for (const clock of [true, false])
+			assert.equal(
+				chronicleView(timeless(), { ...CHRONICLE_DEFAULTS, clock }, OWNER, t).clock,
+				null,
+			)
+	})
+
+	test('a guest gets no clock and the sentence without history entries', () => {
+		const v = chronicleView(timeless({ ownerOnly: true }), CHRONICLE_DEFAULTS, GUEST, t)
+		assert.equal(v.clock, null)
+		assert.equal(v.ownerOnly, "This session's scenes are its lorebook owner's to read.")
+	})
+
+	test('timeline true and absent read as a timeline: the same view as today', () => {
+		assert.deepEqual(
+			chronicleView(answer({ timeline: true }), CHRONICLE_DEFAULTS, OWNER, t),
+			chronicleView(answer(), CHRONICLE_DEFAULTS, OWNER, t),
+		)
+		const guest = chronicleView(
+			answer({ timeline: true, ownerOnly: true }),
+			CHRONICLE_DEFAULTS,
+			GUEST,
+			t,
+		)
+		assert.equal(
+			guest.ownerOnly,
+			"This session's history entries and scenes are its lorebook owner's to read.",
+		)
+		assert.equal(
+			chronicleView(answer({ ownerOnly: true }), CHRONICLE_DEFAULTS, GUEST, t).ownerOnly,
+			guest.ownerOnly,
+		)
+	})
+
+	test('mounted: a note in the clock’s place, no Now, the scenes with Open in lorebook', { timeout: 120_000 }, async () => {
+		const view = await mountEmpty('chronicle', () =>
+			timeless({ unfiledDays: [{ date: null, label: '', scenes: [sc(3, 0), sc(4, 1)] }], openScene: null }),
+		)
+		try {
+			await view.settle()
+			assert.equal(view.query('[data-widget-part~="chronicle.clock"]') === null, true)
+			assert.equal(view.query('[data-widget-part~="chronicle.now"]') === null, true)
+			const note = view.query('[data-widget-part~="chronicle.note"]')
+			assert.equal(note === null, false)
+			assert.equal(
+				note?.textContent?.trim(),
+				'This lorebook keeps no timeline, so there are no story dates here.',
+			)
+			const scenes = view.query('[data-widget-part~="chronicle.scenes"]')
+			assert.equal(scenes === null, false)
+			assert.equal(
+				scenes?.querySelector('[data-widget-part~="chronicle.heading"]')?.textContent?.trim(),
+				'Scenes',
+			)
+			assert.equal(scenes?.querySelectorAll('[data-widget-part~="chronicle.scene"]').length, 2)
+			assert.equal(scenes?.querySelector('[data-widget-part~="chronicle.open"]') === null, false)
+		} finally {
+			await view.unmount()
+		}
+	})
+})

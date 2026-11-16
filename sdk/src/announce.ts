@@ -294,7 +294,8 @@ export interface PresetBinding {
  * recognises, type-checks each, and ignores the rest — so a preset written
  * against a newer genre than the instance has can still be started, and a
  * genre's own fields ride along in `genreFields` rather than growing this
- * shape a key at a time.
+ * shape a key at a time. The exception is `timeline`: a genre that requires a
+ * timeline (`GenreDecl.timeline`) refuses `timeline: false` at declaration.
  * @experimental
  * @ruling 23 §9
  */
@@ -325,6 +326,15 @@ export interface PresetDefaults {
 	 * @ruling R-18, U5g
 	 */
 	envoys?: string[]
+	/**
+	 * 🚧 A preset's timeline default: whether a new session's lorebook starts
+	 * with a timeline when the session starts on its own notes. Left out = the
+	 * genre's default (a genre that keeps story time defaults to one). A genre
+	 * that requires a timeline (`GenreDecl.timeline`) refuses `false` at
+	 * declaration. Only a default for a new session's lorebook; the lorebook
+	 * decides whether story time moves.
+	 */
+	timeline?: boolean
 }
 
 /**
@@ -741,6 +751,17 @@ export function preset(input: PresetInput): PresetDecl {
 	if ((input as unknown as Record<string, unknown>).history !== undefined)
 		throw new Error(
 			`${where} sets history — when a session's history settles is its genre's to say (history.settle), never a preset's.`,
+		)
+	if (input.defaults?.timeline !== undefined && typeof input.defaults.timeline !== 'boolean')
+		throw new Error(`${where}.defaults.timeline: true or false, or leave it out`)
+	// 🚧 A genre named by `use(…)` is another package's and cannot be checked here; the host's resolver lets the mandate win.
+	if (
+		input.defaults?.timeline === false &&
+		!isExternalRef(input.genre) &&
+		(input.genre as { timeline?: unknown } | undefined)?.timeline === 'required'
+	)
+		throw new Error(
+			`${where} sets defaults.timeline: false, but its genre '${genre}' requires a timeline — leave it out, or set it true`,
 		)
 	const registrations = presetRegistrationsOf(input, where)
 	if (input.default !== undefined && input.default !== true)

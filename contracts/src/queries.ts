@@ -306,6 +306,51 @@ export const sessionHistory = pin(
 				 * The Dungeon Crawler's Planner reads its player's lane so.
 				 */
 				channelLane: S.text,
+				/**
+				 * 🚧 **Firsthand** (opt-in, 2026-11-15) — wired
+				 * `$.input.characterId`, the character a reply is spoken by on
+				 * its own turn, the rows this node returns leave out what that
+				 * member was not there for. Unwired: no filter, the node reads
+				 * as it always did. A card-less character seat's turn is read
+				 * from the session scope's `currentCastMemberId`, so wire
+				 * `scope` too. Wired to anything that is not one character id
+				 * (a narrator's turn, an envoy's, several characters, null)
+				 * on a turn whose scope names no such member: nothing is left
+				 * out, and the run's receipt says so.
+				 *
+				 * The rule, for one cast member on its own turn:
+				 * 1. By scene — a member was there for a scene if it spoke at
+				 *    least once in it (hidden, rewound and swiped-away lines do
+				 *    not count). Its own lines are always kept; messages in no
+				 *    scene are kept; the open scene is kept for its speaker.
+				 * 2. By place, when `firsthandBy` names a cast-level state slot
+				 *    — a member was there for a message when its value of that
+				 *    slot in force at that message equals the message speaker's
+				 *    value in force at it (references compare by `entryId`;
+				 *    words trimmed and case-folded). Only values set in the
+				 *    session count; a value known only from the lorebook's
+				 *    timeline counts as missing. A message whose speaker has
+				 *    no value falls under rule 1. With a slot named, rule 2
+				 *    decides wherever both values exist.
+				 * 3. The receipt says how many rows were left out and why.
+				 *
+				 * ⚠ Not Bench (a benched member is still in the scene), not a
+				 * scene's cast. A port, not a parameter: a spec writes the slot name as
+				 * a literal in the node's config (as `generating` on the reply
+				 * outlets); a `params` field would put a structural fact of the
+				 * document in the panel as a knob.
+				 * @experimental
+				 */
+				firsthandFor: S.rowIds,
+				/**
+				 * 🚧 **Firsthand, by place** (opt-in, 2026-11-15) — the
+				 * cast-level stat, by full id or local name (as
+				 * `stat-trail@1`'s `slotId`), that rule 2 of `firsthandFor`
+				 * compares. Read only with `firsthandFor`; unwired, the rule is
+				 * by scene alone. Same ⚠ as `firsthandFor`.
+				 * @experimental
+				 */
+				firsthandBy: S.text,
 			},
 			out: {
 				/**
@@ -1125,6 +1170,8 @@ export const characterLore = pin(
  * a comment in that file warns about. The corpus mirrors the three lanes now.
  *
  * Same retrieval as its two siblings: one scan, one filter.
+ *
+ * 🚧 Opting in to the firsthand option is wiring `firsthandFor`.
  * @experimental
  */
 export const historyEntries = pin(
@@ -1141,7 +1188,33 @@ export const historyEntries = pin(
 		ports: {
 			// No `text` in-port — see `lorebookTriggers`: the scan reads its
 			// window through `scope` (culled 2026-09-16, R-12).
-			in: { scope: S.sessionScope },
+			in: {
+				scope: S.sessionScope,
+				/**
+				 * 🚧 **Firsthand** (opt-in, 2026-11-15) — wired
+				 * `$.input.characterId`, an entry is left out when a scene of
+				 * this session compiled into it is one that member was not
+				 * there for. The rule, the unwired and not-one-character cases,
+				 * and the ⚠ are those of `core:query/session-history@1`'s
+				 * `firsthandFor`, plus: a scene counts as "was there for" by
+				 * `core:query/earlier-scenes@1`'s rule, and an entry with none
+				 * of this session's scenes is kept. A left-out entry is
+				 * published on `exclusions` with the reason, so
+				 * `core:task/eligibility@1` marks it ineligible whichever
+				 * mechanism found it; `main` and `hits` are unchanged. Unwired,
+				 * nothing changes.
+				 * @experimental
+				 */
+				firsthandFor: S.rowIds,
+				/**
+				 * 🚧 **Firsthand, by place** (opt-in, 2026-11-15) — as
+				 * `core:query/session-history@1`'s `firsthandBy`: the
+				 * cast-level stat rule 2 compares, read only with
+				 * `firsthandFor`.
+				 * @experimental
+				 */
+				firsthandBy: S.text,
+			},
 			// Both open with a band-intent element — this lane's own — ahead
 			// of the items; readers call `splitCandidates()`.
 			out: {
@@ -1155,6 +1228,81 @@ export const historyEntries = pin(
 				 * same entry the author ruled out, and
 				 * `core:task/eligibility@1` marks it ineligible with this
 				 * reason instead of letting it through by the side door.
+				 */
+				exclusions: S.json,
+			},
+		},
+	}),
+)
+
+/**
+ * The entries one cast member does not know — the opt-in filter for a reply
+ * spoken by that member on its own turn.
+ *
+ * An entry of any type, in any lorebook the session reads (its lorebook and
+ * its notes), is **left out** when (a) it is marked *not common knowledge* and
+ * the speaker is not tied to it, or (b) a *kept from* tie wins for it, marked
+ * or not. The speaker is tied to an entry by any active relationship from the
+ * speaker to that entry that reads on the reply's line at the reply's date and
+ * is not *kept from*: an ordinary tie counts, and so do the knowledge ties
+ * *was told*, *knows* and *has been there*. When a knowing tie and a *kept
+ * from* tie both read, the later date wins; on the same date, the nearer
+ * line; then *kept from*. Undated ties count as earliest. With the lorebook's
+ * Timeline off, dates play no part. A narrator's turn, an envoy's and a step
+ * writing for several characters (no speaker) read everything. Knowledge ties
+ * are left out of the relationship graph, tie ranking and the ties in the
+ * prompt.
+ *
+ * Opting in is placing the node and wiring its `exclusions` into
+ * `core:task/eligibility@1`'s `exclusions`, beside the lore lanes': the entry
+ * is then blocked whichever mechanism found it (keyword, entity search, vector
+ * search, pinned). Each verdict's reason is *Not known by ‹name›.* or *Kept
+ * from ‹name›.*; the receipt says how many were left out and why, or *Reads
+ * everything: not one cast member's turn*. Not placed, nothing changes.
+ *
+ * Not optional: a filter that fails must not let what it filters through.
+ *
+ * Limit: the scene's place listing (read for the template with `withLinks`)
+ * does not pass eligibility, so a marked place the speaker stands in, or a
+ * marked way out of it, still reaches the prompt; a kept entry linked to a
+ * left-out one still names it (the relationships read's link hop and
+ * `withLinks`); the `core:query/lorebook-triggers@1` scan is not filtered
+ * either.
+ *
+ * ⚠ Not `core:query/relationships-known@1` (the speaker's relationships as the
+ * prompt reads them).
+ *
+ * 🚧
+ * @experimental
+ */
+export const unknownEntries = pin(
+	describeQueryDefinition({
+		id: 'core:query/unknown-entries@1',
+		i18n: { name: { en: 'Entries not known' } },
+		timeoutMs: 2000,
+		ports: {
+			in: {
+				scope: S.sessionScope,
+				/**
+				 * The speaking seat — a participant reference, wired
+				 * `$.input.speaker`. Unwired, `null`, or a reference that names
+				 * no seat with a cast member (an envoy, a role, a row that does
+				 * not exist), the read leaves nothing out.
+				 */
+				speaker: S.participantRef,
+			},
+			out: {
+				/**
+				 * The entries left out, `Array<{ entryId: number; reason: string }>`,
+				 * in entry id order.
+				 */
+				main: S.json,
+				/**
+				 * The verdicts `{ source, id, reason }`, one per left-out entry
+				 * for each of the sources `worldLore`, `characterLore` and
+				 * `history`. Wire it into `core:task/eligibility@1`'s
+				 * `exclusions`, beside the lore lanes': it marks each entry
+				 * ineligible with this reason whichever mechanism found it.
 				 */
 				exclusions: S.json,
 			},
@@ -1373,8 +1521,14 @@ export const sceneSummaryDue = pin(
  * entry, in story order (oldest first, by where each scene starts: its opening
  * line, else its smallest selected line), at most the newest 200. `name` is
  * the scene's name as shown; `firstLineId` is its first line's message id.
+ * Each scene also carries `openedStoryClock: { year, month, day, hour, minute } | null`:
+ * the session's story clock when the scene opened (columns `opened_story_clock_*`),
+ * `null` when it opened with no clock.
  * `maxTokens` is `floor(share × budget.total)`, or `null` when `budget` is
  * unwired (then the block is not capped).
+ *
+ * Opt-in: wire `firsthandFor` (and `firsthandBy`) and the scenes the speaking
+ * cast member was not there for are left out of `scenes`.
  *
  * It returns data, never rendered text: `core:task/assemble@2` decides which
  * scenes show (only those whose first line is older than the first line the
@@ -1409,8 +1563,100 @@ export const earlierScenes = pin(
 			},
 		},
 		ports: {
-			in: { scope: S.sessionScope, budget: S.budget },
+			in: {
+				scope: S.sessionScope,
+				budget: S.budget,
+				/**
+				 * 🚧 **Firsthand** (opt-in, 2026-11-15) — wired
+				 * `$.input.characterId`, the summaries this node returns leave
+				 * out the scenes that member was not there for. The rule, the
+				 * unwired and not-one-character cases, and the ⚠ are those of
+				 * `core:query/session-history@1`'s `firsthandFor`, plus: a
+				 * summary is kept for a member that was there for the scene's last
+				 * message or more than half of its messages, else left out. The
+				 * receipt says how many summaries were left out and why.
+				 * @experimental
+				 */
+				firsthandFor: S.rowIds,
+				/**
+				 * 🚧 **Firsthand, by place** (opt-in, 2026-11-15) — as
+				 * `core:query/session-history@1`'s `firsthandBy`: the
+				 * cast-level stat rule 2 compares, read only with
+				 * `firsthandFor`.
+				 * @experimental
+				 */
+				firsthandBy: S.text,
+			},
 			out: { main: S.json },
+		},
+	}),
+)
+
+/**
+ * 🚧 **Entries the lines name** — the entries the session already has whose
+ * name or key appears in the lines a step read (every name here is
+ * provisional).
+ *
+ * `main` is `Array<{ entryId: number, entryType: string, name: string,
+ * content: string, byPerson: boolean }>`: the entries of `entryTypes` the
+ * session reads (its own book first, then the attached lorebook, each as the
+ * session reads it, held changes included; switched-off, archived and unseen
+ * entries left out), whose name or one of whose keys appears as whole words
+ * in one of `messages` (the SDK's `namesName`), in that order, at most
+ * `maxEntries`, and within `floor(share × budget.total)` tokens when `budget`
+ * is wired (an entry too long for what is left is left out, the next one
+ * still tried). `content` is the whole text as the session reads it.
+ * `byPerson` is true for an entry a person wrote (`provenance: "human"`).
+ * `ids` is the `entryId` of each row of `main`, in order: what a write passes
+ * as `create-lore-entry@1`'s `shown`. Deterministic, no model.
+ *
+ * ⚠ Not `core:query/entity-search@1` (ranked retrieval by annotated entities
+ * over its own window), not `core:query/lorebook-entries@1` (the listing).
+ * **A query writes nothing.**
+ * @experimental
+ */
+export const entriesNamed = pin(
+	describeQueryDefinition({
+		id: 'core:query/entries-named@1',
+		i18n: { name: { en: 'Entries the lines name' } },
+		timeoutMs: 2000,
+		slots: {
+			params: {
+				kind: 'parameters',
+				schema: {
+					entryTypes: {
+						type: 'list',
+						item: { type: 'text' },
+						label: { en: 'Entry types looked for' },
+						description: {
+							en: 'Which kinds of entry to look for, by type id. Leave it empty for world lore.',
+						},
+					},
+					maxEntries: {
+						type: 'integer',
+						min: 0,
+						default: 12,
+						label: { en: 'Entries shown at most' },
+						description: {
+							en: 'How many existing entries the model is shown before it writes. 0 shows none.',
+						},
+					},
+					share: {
+						type: 'number',
+						min: 0,
+						max: 1,
+						default: 0.2,
+						label: { en: 'Share — entries shown' },
+						description: {
+							en: 'How much of the context window the entries shown may take. An entry too long to show whole is left out.',
+						},
+					},
+				},
+			},
+		},
+		ports: {
+			in: { scope: S.sessionScope, messages: S.messages, budget: S.budget },
+			out: { main: S.json, ids: S.json },
 		},
 	}),
 )

@@ -417,6 +417,13 @@ const voiceBranch = (t: ChainBuilder<LairHead, 'via.turn.channel.story.pick.pick
 			}),
 			{ expose: { label: "Character lore, the delver's own" } },
 		)
+		/** The entries this delver does not know, for `eligible`. */
+		.query('unknownEntries', ($) =>
+			C.unknownEntries.v1({
+				scope: $.input.sessionScope,
+				speaker: $.via.turn.channel.story.pick.picked.context.speaker,
+			}),
+		)
 		/** **This delver's own arms** (R3) — meaning and name, with the delver as `speaker`. */
 		.query('search', ($) =>
 			C.vectorSearch.v1({
@@ -472,6 +479,7 @@ const voiceBranch = (t: ChainBuilder<LairHead, 'via.turn.channel.story.pick.pick
 					$.gather.worldLore.read.exclusions,
 					$.gather.historyEntries.read.exclusions,
 					$.via.turn.channel.story.pick.picked.lore.exclusions,
+					$.via.turn.channel.story.pick.picked.unknownEntries.exclusions,
 				] as any,
 				speaker: $.via.turn.channel.story.pick.picked.context.speaker,
 				presences: $.gather.presences.read.main,

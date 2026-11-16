@@ -108,7 +108,7 @@ never reaches a frame: your component reads it from `ctx` and passes on what the
 | `init` | `{ protocol, surface, payload?, assetsBase?, fullscreen? }`: which kind of frame this is, with the port; `assetsBase` is where the package's `assets` are served (see below); `fullscreen` is true when the session is already in full screen. |
 | `props` | What the component or opener passed in. |
 | `session` | The session's `{ id, name }`. |
-| `messages`, `message`, `channel` | A page of the log, one new message, or one channel's messages. |
+| `messages`, `message`, `channel` | A page of the log; one message you already hold, replaced (only if you declared `takes: ['message']`); one channel's messages. |
 | `event`, `actions` | A session event; the actions the session offers. |
 | `annex`, `turn-order`, `viewer`, `attendance` | The viewer's view of the annex; who speaks next; who is looking; who has the session open. |
 | `theme`, `locale` | The theme id and `light` / `dark` mode, to set on your own `<html>`; the viewer's language. |
@@ -120,12 +120,20 @@ never reaches a frame: your component reads it from `ctx` and passes on what the
 
 | Message | What it does |
 | --- | --- |
-| `ready` | You have booted. Serene Pub answers with everything it holds. |
+| `ready` | `{ takes? }`: you have booted. Serene Pub answers with everything it holds. `takes: ['message']` asks for streamed updates one row at a time (below). |
 | `invoke` | `{ key, messageId?, payload?, requestId? }`: press an action by its identity, `<spec id>#<key>` (`core#extend` for one of Serene Pub's own). A bare key works while only one action has it. This is how a frame *does* anything. Add a `requestId` to hear the answer as a `response`: a plugin action's result, or a session action's run outcome when the run ends (below). |
 | `request` | Ask for a page of a channel's messages, or anything else a widget may ask for. Answered with `page` or `response`, or declined. |
 | `translate` | Ask for your English strings in the viewer's language. Answered with `strings`. |
 | `save-state` | Keep a little view state (a scroll position, an open tab), up to 256 KB (`SAVE_STATE_MAX_BYTES`). It comes back as `state` on the next mount, until the page is reloaded. |
 | `error` | Something broke. `fatal: true` asks Serene Pub to say so instead of showing a blank frame. |
+
+By default, every change to the log arrives as the whole `messages` (or `channel`) list again. While a
+reply streams in, that is a lot to send. Say on `ready` that you take single rows
+(`port.postMessage({ t: 'ready', takes: ['message'] } satisfies FrameHostMessage)`) and a streamed
+update arrives as one `message`: replace the row with that `id` in your list, and in any channel list
+holding it. Adds, removes, reorders and the finished message still arrive as full lists, and a
+frame that does not declare it gets full lists as before. A host that predates `takes` ignores it and
+keeps sending full lists, so keep handling those.
 
 The older `action` message (`{ fn, … }`) still works but will be removed: send `invoke`.
 

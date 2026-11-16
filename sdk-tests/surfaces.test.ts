@@ -484,6 +484,7 @@ describe('the frame protocol is one union, exhaustively', () => {
 		}
 		assert.equal(read({ t: 'invoke', key: 'roll' }), 'invoke:roll')
 		assert.equal(read({ t: 'ready' }), 'ready')
+		assert.equal(read({ t: 'ready', takes: ['message'] }), 'ready')
 	})
 
 	test('native and frame report ONE protocol number', () => {

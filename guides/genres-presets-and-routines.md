@@ -137,6 +137,11 @@ weighs the rules' `countsTime` against it. A genre that names `slots`, `sheets` 
 `customAttributes` is refused: what your own pipelines keep for their tools belongs in your annex
 fields.
 
+🚧 A genre that keeps `'story'` time starts a new session's lorebook with a timeline; `'real'`,
+`'none'` or nothing starts none. Add `timeline: 'required'` (only with `keepsTime: 'story'`) for a
+genre's timeline mandate: no preset of it may start a new lorebook undated. It is not a lock on a
+session; a session on an undated lorebook still plays.
+
 ## Routines and cadences
 
 A routine is a pipeline that starts through the routine inlet, `C.routine.v1()`. The inlet hands
@@ -330,6 +335,10 @@ Suggested asks (*New scene?*), Automatic starts the scene. A sweep on Review alw
 Core no longer watches each message for scene boundaries. A genre that wants them handled registers a routine for
 it, from `@serene-pub/core-catalog`:
 
+<!-- prelude:
+import { register, everyNRounds } from '@serene-pub/sdk'
+declare const sceneBoundariesSpec: () => import('@serene-pub/sdk').PipelineInput
+-->
 ```ts
 register(everyNRounds({ n: 2 }), sceneBoundariesSpec())
 ```
@@ -347,6 +356,10 @@ immediate.
 A genre that wants its finished scenes summarized by itself registers a second routine from
 `@serene-pub/core-catalog`:
 
+<!-- prelude:
+import { register, everyNRounds } from '@serene-pub/sdk'
+declare const sceneSummariesSpec: () => import('@serene-pub/sdk').PipelineInput
+-->
 ```ts
 register(everyNRounds({ n: 2 }), sceneSummariesSpec(), { minAge: 0 })
 ```
@@ -383,11 +396,166 @@ Story's **Living** preset, one person and one character:
    each registered pipeline that exposes something, and a **Routines** list with each routine's
    mode. Nothing is declared twice.
 
+## What a character was there for
+
+🚧 By default a character reads the whole session. A genre can narrow that to what the character was there for. It is opt-in, node by node: wire `firsthandFor` on `core:query/session-history@1`, on `core:query/earlier-scenes@1` and on `core:query/history-entries@1`, and that read leaves out what the speaker missed. Wire nothing and nothing changes.
+
+```ts nocheck a fragment: the three reads of a reply step, with the option wired
+.query('history', ($) =>
+	C.sessionHistory.v1({ scope: $.input.sessionScope, firsthandFor: $.input.characterId }),
+)
+.query('earlier', ($) =>
+	C.earlierScenes.v1({ scope: $.input.sessionScope, firsthandFor: $.input.characterId }),
+)
+.query('entries', ($) =>
+	C.historyEntries.v1({
+		scope: $.input.sessionScope,
+		firsthandFor: $.input.characterId,
+		params: slot.params($.gather.worldLore.read),
+	}),
+)
+
+// by place: also compare a cast-level stat, here a location
+// C.sessionHistory.v1({ ..., firsthandFor: $.input.characterId, firsthandBy: 'location' })
+// C.earlierScenes.v1({ ..., firsthandFor: $.input.characterId, firsthandBy: 'location' })
+// C.historyEntries.v1({ ..., firsthandFor: $.input.characterId, firsthandBy: 'location' })
+```
+
+A character seat with no card is read from the session scope, so wire `scope` as shown.
+
+The stat named by `firsthandBy` must be one the genre keeps on cast members. Today only the Dungeon Crawler keeps a location on cast members, and its story turn is its Narrator's, which reads everything.
+
+The rule:
+
+1. **By scene.** A member was there for a scene if it spoke at least once in it. Hidden, rewound and swiped-away lines do not count. Its own lines are always kept. Messages in no scene are kept. The open scene is kept for the speaker.
+2. **By place**, when `firsthandBy` names a cast-level stat. A member was there for a message when its value of that stat at that message equals the speaker's value at it. Values are compared by entry, and words are trimmed and case-folded. A message whose speaker has no value falls under rule 1. Where both values exist, this rule decides. Only values set in the session count; a value known only from the lorebook's timeline counts as missing.
+3. **Scene summaries** (`earlier-scenes@1`). A summary is kept for a member that was there for the scene's last message or more than half of its messages. Otherwise it is left out. A closed scene with no live lines left (all deleted, hidden or rewound) is judged by its stored cast: the member was there if it is one of the scene's participants.
+4. **A narrator's turn, an envoy's, and a step writing for several characters read everything.**
+5. **The receipt says what was left out.** It gives how many messages and summaries, and why.
+6. **History entries** (`history-entries@1`). An entry is left out for a member when at least one scene of this session compiled into it is one the member was not there for, judged as in rule 3. Scenes of other sessions, and text a person wrote into the entry, are not judged: an entry with none of this session's scenes is always kept. A left-out entry is published on the lane's `exclusions` with the reason, so `core:task/eligibility@1` keeps it out whichever way it was found: by keyword, by name or by meaning, and the ranker records why. Wire that `exclusions` into `eligibility@1`, as the shipped reply steps do: without it the entry is not left out.
+
+Limits:
+
+- Anyone who spoke once in a scene that never closes was there for all of it, unless a stat narrows it.
+- A genre that runs no scenes gets rule 2 only.
+- An entry is never cut in two. Leaving one out drops everything else that day holds: other sessions' scenes and a person's paragraphs.
+- A character that missed one scene of a day loses that day's entry, apart from its own lines still in the history window.
+- A compiled scene with no live lines is judged by its stored cast, the scene's participants: a character the cast list leaves out misses it, and one it names was there for it.
+- A summary is never cut in two.
+- Bench plays no part: a benched member who spoke is still there.
+- The history read is sized before the filter, so a character that missed much reads fewer lines than the window could hold.
+- A left-out history entry is only blocked where the lane's `exclusions` reach an `eligibility@1` step. A spec that wires `firsthandFor` on `history-entries@1` and leaves `exclusions` unconnected filters nothing, though the node's notes still count the entries. `validate()` warns about it.
+- `lorebook-triggers@1` has no firsthand ports: a step that reads lore through it is not filtered.
+- With recursion on, a left-out history entry's text can still pull in other entries it names; the entry itself stays out.
+
+The option shapes one character's prompt only. It never hides a message from a person.
+
+`validate()` warns when a spec wires `firsthandFor` on one of the three reads and not another it holds, because the conversation, its summaries and its history entries would then disagree.
+
+### 🚧 Another rule
+
+A genre can keep its own rule instead, with a script and no option. This one keeps a history row when the speaking character said it, or when the row's text names that character (its name, whole word, any case). The person's lines are kept too while `KEEP_PERSON_LINES` is `true`; set it to `false` to judge them by the same rule.
+
+Put a script step between the history read and the prompt, and hand it the rows, the cast and the session scope:
+
+```ts nocheck a fragment: a script step that narrows the history read
+.query('cast', ($) => C.sessionCast.v1({ scope: $.input.sessionScope }))
+.query('history', ($) => C.sessionHistory.v1({ scope: $.input.sessionScope }))
+.task('heard', ($) =>
+	C.runScript.v1({
+		input: { rows: $.history.messages, cast: $.cast.main, scope: $.input.sessionScope } as any,
+	}),
+)
+// the prompt's transcript then reads $.heard.main where it read $.history.messages
+```
+
+Paste this in **Admin › Scripts** (type **Transform data**) and add it to that step's scripts:
+
+```js recipe spoke-or-named
+// Keep a row the speaking character said, or one whose text names it.
+const KEEP_PERSON_LINES = true
+
+const { rows, cast, scope } = value
+if (!Array.isArray(rows)) return rows
+const seat = (cast?.sessionCharacters ?? []).find((s) =>
+	scope?.currentCharacterId != null
+		? s.character?.id === scope.currentCharacterId
+		: scope?.currentCastMemberId != null && s.castMemberId === scope.currentCastMemberId,
+)
+if (!seat) return rows // not one character's turn: keep everything
+
+const name = String(seat.character?.name ?? '').trim()
+const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const names = name ? new RegExp(`(^|[^\\p{L}\\p{N}_])${escaped}(?![\\p{L}\\p{N}_])`, 'iu') : null
+
+return rows.filter(
+	(r) =>
+		(seat.castMemberId != null && r.castMemberId === seat.castMemberId) ||
+		(seat.character?.id != null && r.characterId === seat.character.id) ||
+		(KEEP_PERSON_LINES && r.role === 'user') ||
+		(names !== null && names.test(String(r.content ?? ''))),
+)
+```
+
+It misses a character addressed by a nickname or a title, and it never reads scene summaries.
+
+## What a character does not know
+
+🚧 By default a character reads every entry the session can see. A lorebook author can mark an entry **not common knowledge**. A genre can then keep that entry from a character who is not tied to it. It is opt-in: place `core:query/unknown-entries@1` and wire its `exclusions` into the eligibility check. Place nothing and nothing changes.
+
+```ts nocheck a fragment: the node placed, and its verdicts wired beside the lore lanes'
+.query('unknown', ($) =>
+	C.unknownEntries.v1({ scope: $.input.sessionScope, speaker: $.input.speaker }),
+)
+// ...
+.task('eligible', ($) =>
+	C.eligibility.v1({
+		candidates: $.loreLinked.candidates,
+		exclusions: [
+			$.gather.worldLore.read.exclusions,
+			$.gather.characterLore.read.exclusions,
+			$.gather.historyEntries.read.exclusions,
+			$.unknown.exclusions,
+		] as any,
+		speaker: $.input.speaker,
+	}),
+)
+```
+
+The rule, for a reply one cast member speaks on its own turn:
+
+1. An entry of any type, in any lorebook the session reads (its lorebook and its notes), is left out when it is marked not common knowledge and the speaker is not tied to it.
+2. An entry is also left out when a *kept from* tie wins for it, marked or not.
+3. The speaker is tied to an entry by any active relationship from the speaker to that entry. It must read on the reply's line at the reply's date and not be *kept from*. An ordinary tie ("member of → The Guild") counts. So do *was told*, *knows* and *has been there*.
+4. When a knowing tie and a *kept from* tie both read, the later date wins. On the same date, the nearer line wins. Then *kept from* wins. Undated ties count as earliest. With the lorebook's Timeline off, dates play no part.
+5. Knowledge ties are left out of the relationship graph, tie ranking and the ties in the prompt.
+
+The model is never told what a character does not know. Left-out entries are simply absent. Each carries a reason: *Not known by ‹name›.* or *Kept from ‹name›.*
+
+The receipt says how many entries were left out and why, for example *3 entries left out: not known by ‹name›*. When no lorebook the session reads marks anything and nobody is kept from anything, it says so and reads nothing more. On a narrator's turn it says *Reads everything: not one cast member's turn*.
+
+A narrator's turn, an envoy's and a step writing for several characters read everything. Leave `speaker` unwired, or wire it to a seat with no cast member, and the node leaves nothing out.
+
+Limits:
+
+- The scene's place listing (read for the template with `withLinks`) does not pass eligibility. A marked place the speaker stands in, or a marked way out of it, still reaches the prompt.
+- A link names its far end. An entry that is kept and linked to a left-out entry still carries that entry's name and the link's wording, through the relationships read's link hop and through `withLinks`.
+- `lorebook-triggers@1` is not filtered.
+- The node is not optional. If it fails, the step fails, so a filter that failed never lets what it filters through.
+
+`validate()` warns when the node's `exclusions` reach no eligibility check, because nothing would be left out. This node is not `core:query/relationships-known@1`, which is the speaker's relationships as the prompt reads them.
+
 ## Presets: changes on the genre's defaults
 
 A preset belongs to one genre and states only what differs from its defaults. A preset that
 changes nothing **is** the genre's defaults; mark one `default: true` and it is the genre's
 default preset.
+
+🚧 A preset's timeline default is `defaults: { timeline: false }` or `true`: whether a new
+session's lorebook starts with a timeline when the session starts on its own notes. Leave it out
+and the genre's default applies. A genre's timeline mandate refuses `false` when the preset is
+declared. It only picks the default for a new lorebook; the lorebook decides whether story time
+moves.
 
 <!-- prelude:
 import { preset, setting, type GenreDecl, type RegistrationDecl } from '@serene-pub/sdk'

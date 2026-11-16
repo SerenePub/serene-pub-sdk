@@ -2615,7 +2615,9 @@ export interface HistoryEntriesV1 {
 	/**
 	 * 🚧 When this session's scenes are summarized (its scene settings):
 	 * `onClose`, `onRequest` or `never` — under `never`, no *Summarize* is
-	 * offered. Absent reads as `onRequest`.
+	 * offered. Absent reads as `onRequest`. A session running the *Summarize
+	 * finished scenes* routine (`core:spec/scene-summaries`) reads `onRequest`
+	 * whatever is declared or stored.
 	 */
 	summaryMode?: SceneSummaryMode
 	/** 🚧 This session's closed scenes whose summary has not run, or failed — **Summarize all (N)**. */
@@ -2626,7 +2628,8 @@ export interface HistoryEntriesV1 {
 	 * *Undated* last: the lorebook History lens's own grouping, read for this
 	 * session. Absent on a host that predates it; empty when none wait.
 	 * ⚠ Not `ungraphedScenes` (a count of scenes the graph has not read) and
-	 * not `scenes` (the ones filed under `current`).
+	 * not `scenes` (the ones filed under `current`). With `timeline` false it
+	 * holds every scene of this session instead (see there).
 	 */
 	unfiledDays?: Array<{
 		/** The day; null = the scenes opened with no story clock (*Undated*). */
@@ -2636,6 +2639,18 @@ export interface HistoryEntriesV1 {
 		/** This session's scenes of that day not yet compiled, in id order. */
 		scenes: HistorySceneV1[]
 	}>
+	/**
+	 * 🚧 Whether the lorebook this session reads keeps a timeline. False: the
+	 * answer carries no time. `clock` has no present, `current` is null,
+	 * `scenes` and `earlier` are empty, `earlierTotal` is 0 and the open
+	 * scene's `since` is empty; `unfiledDays` is one group (`date` null,
+	 * `label` empty) holding every scene of this session on its line, filed or
+	 * not, in played order. Absent or true reads as a timeline (a host that
+	 * predates it).
+	 * @experimental
+	 * @ruling owner 2026-11-15 (★T-C6)
+	 */
+	readonly timeline?: boolean
 }
 
 /**

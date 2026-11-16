@@ -1226,7 +1226,10 @@ export interface SessionShape {
 	 * which a session may override (`resolveSceneSettings`). Absent is
 	 * `DEFAULT_SCENE_SETTINGS`: **Suggested**, with *day crossed*, *time
 	 * action* and *place changed* on, summaries **on request**. Refused at
-	 * the declaration when it does not read (`assertSceneSettings`). A genre
+	 * the declaration when it does not read (`assertSceneSettings`). A session
+	 * running the *Summarize finished scenes* routine
+	 * (`core:spec/scene-summaries`) reads `onRequest` whatever is declared or
+	 * stored. A genre
 	 * whose `writes.scenes` is `false` places nothing, whatever this says.
 	 * @ruling PROPOSAL-live-scenes §4, §5, ★1 (2026-10-13)
 	 */
@@ -3261,6 +3264,28 @@ export interface EntryShape {
 	 * `matchMode` already uses.
 	 */
 	amendMode?: 'amend' | 'replace'
+	/**
+	 * 🚧 Whether an entry a session creates begins at the session's story date
+	 * (`'began'`) or has always been true (`'perpetual'`). Applied once, at
+	 * creation; a person's later setting always wins. Absent: perpetual.
+	 *
+	 * The layers are the entry type's default ← the writing step's params
+	 * (as declared, or as a preset sets them). A
+	 * person's own entry is untouched. The Beginning is set only when the
+	 * session reads at a story date on a lorebook with its timeline on. A
+	 * type whose entries carry their own date (`year`, `month`, `day` fields)
+	 * cannot declare it.
+	 * @experimental
+	 */
+	defaultBeginning?: 'perpetual' | 'began'
+	/**
+	 * 🚧 The Decay rate, 0 (a fact) to 1, an entry a session creates starts
+	 * with. Absent: 0. Same layers, same creation-only rule, and a person's
+	 * later setting wins as for `defaultBeginning`; the Decay applies
+	 * whatever the timeline.
+	 * @experimental
+	 */
+	defaultDecayRate?: number
 }
 
 /** What an author writes. Flat, because nesting the facets buys nothing here. @experimental */
@@ -3386,6 +3411,36 @@ function assertEntryShape(id: string, shape: EntryShape, door: 'core' | 'ruleset
 				`(deriveRulesetEntryTypes), never by hand — a hand-written plugin type also owns ` +
 				`a database constraint and the rows under it, and that half is not built.`,
 		)
+
+	if (
+		shape.defaultBeginning !== undefined &&
+		shape.defaultBeginning !== 'perpetual' &&
+		shape.defaultBeginning !== 'began'
+	)
+		throw new Error(
+			`${id} declares defaultBeginning '${String(shape.defaultBeginning)}'. Say 'perpetual' or 'began', or leave it out.`,
+		)
+	if (
+		shape.defaultDecayRate !== undefined &&
+		!(
+			typeof shape.defaultDecayRate === 'number' &&
+			Number.isFinite(shape.defaultDecayRate) &&
+			shape.defaultDecayRate >= 0 &&
+			shape.defaultDecayRate <= 1
+		)
+	)
+		throw new Error(
+			`${id} declares defaultDecayRate ${String(shape.defaultDecayRate)}. A Decay rate is a number from 0 to 1: 0 is a fact, above 0 a living entry.`,
+		)
+	if (shape.defaultBeginning !== undefined) {
+		const parts = ['year', 'month', 'day'].filter((k) =>
+			Object.prototype.hasOwnProperty.call(shape.fields ?? {}, k),
+		)
+		if (parts.length)
+			throw new Error(
+				`${id} declares defaultBeginning, but its entries carry their own date (its fields declare ${parts.join(', ')}), so a Beginning default would do nothing. Leave it out.`,
+			)
+	}
 
 	const unknown = unknownRoles(shape)
 	if (unknown.length)

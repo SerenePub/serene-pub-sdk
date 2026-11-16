@@ -427,6 +427,18 @@ interface RepertoireProps {
 	renames?: Readonly<Record<string, string>>
 	/** Piece fields retired since an earlier version: no longer declared, still read. */
 	retired?: readonly string[]
+	/**
+	 * 🚧 Whether an entry a session creates begins at the session's story date
+	 * (`'began'`) or has always been true (`'perpetual'`). Absent when
+	 * unstated: perpetual. The layers are this default ← the writing step's
+	 * params. @experimental
+	 */
+	defaultBeginning?: 'perpetual' | 'began'
+	/**
+	 * 🚧 The Decay rate, 0 (a fact) to 1, an entry a session creates starts
+	 * with. Absent when unstated: 0. @experimental
+	 */
+	defaultDecayRate?: number
 }
 
 /** @experimental */
@@ -525,6 +537,10 @@ function ownFindings(id: string, props: Omit<RepertoireProps, 'piece'> & { piece
 		if (!Array.isArray(tags) || tags.some((t) => typeof t !== 'string' || !REPERTOIRE_NAME.test(t)) || new Set(tags).size !== tags.length)
 			out.push(finding('bad-tags', `${at}.tags is a list of distinct lowercase words joined by '-' — ${REPERTOIRE_TAGS.slice(0, 3).map((t) => `'${t}'`).join(', ')}, or a word of the ruleset's own.`))
 	}
+	if (props.defaultBeginning !== undefined && props.defaultBeginning !== 'perpetual' && props.defaultBeginning !== 'began')
+		out.push(finding('bad-entry-default', `${at} declares defaultBeginning '${String(props.defaultBeginning)}'. Say 'perpetual' or 'began', or leave it out.`))
+	if (props.defaultDecayRate !== undefined && !(typeof props.defaultDecayRate === 'number' && Number.isFinite(props.defaultDecayRate) && props.defaultDecayRate >= 0 && props.defaultDecayRate <= 1))
+		out.push(finding('bad-entry-default', `${at} declares defaultDecayRate ${String(props.defaultDecayRate)}. A Decay rate is a number from 0 to 1: 0 is a fact, above 0 a living entry.`))
 	if (props.renderDepth !== undefined && !RENDER_DEPTHS.includes(props.renderDepth))
 		out.push(finding('bad-render-depth', `${at}.renderDepth is '${String(props.renderDepth)}'. Say 'index', 'summary' or 'full'.`))
 	const fields = new Set(Object.keys((built ?? wholePiece(props)).fields ?? {}))
@@ -795,7 +811,7 @@ export const _repertoireMechanicFindings = (rep: RepertoireDecl, ctx: Repertoire
  *
  * Reasons: `invalid-id` · `display-text` · `missing-prose` ·
  * `piece-not-object` · `piece-redeclares-universal` · `piece-reserved-field` ·
- * `bad-applies-to` · `bad-earshot` · `bad-gm-only` · `bad-render-depth` ·
+ * `bad-applies-to` · `bad-earshot` · `bad-gm-only` · `bad-render-depth` · 🚧 `bad-entry-default` ·
  * `rename-still-declared` · `rename-to-nothing` · `retired-still-declared` ·
  * `unknown-verb` · `unknown-event` · `malformed-mechanic` · `inert-pairing` ·
  * `mechanic-duration` · `bad-predicate` · `unknown-selector` ·

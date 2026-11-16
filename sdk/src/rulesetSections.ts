@@ -376,6 +376,18 @@ export interface RulesetEntryTypeDecl {
 	retired?: readonly string[]
 	/** ⏳ `false` for a repertoire that never yielded an entry type. */
 	entryable?: false
+	/**
+	 * 🚧 Whether an entry a session creates begins at the session's story date
+	 * (`'began'`) or has always been true (`'perpetual'`). Absent when
+	 * unstated: perpetual. The layers are this default ← the writing step's
+	 * params. @experimental
+	 */
+	defaultBeginning?: 'perpetual' | 'began'
+	/**
+	 * 🚧 The Decay rate, 0 (a fact) to 1, an entry a session creates starts
+	 * with. Absent when unstated: 0. @experimental
+	 */
+	defaultDecayRate?: number
 }
 
 // ── Zone types ──────────────────────────────────────────────────────────────
@@ -735,6 +747,10 @@ export function rulesetEntryTypeFindings(e: RulesetEntryTypeDecl, at: string, ow
 	for (const flag of ['traits', 'relational'] as const)
 		if (e[flag] !== undefined && e[flag] !== true) out.push(finding('bad-entry-type', `${at}.${flag} is true or left out.`))
 	if (e.entryable !== undefined && e.entryable !== false) out.push(finding('bad-entry-type', `${at}.entryable is false or left out — an entry type is entryable.`))
+	if (e.defaultBeginning !== undefined && e.defaultBeginning !== 'perpetual' && e.defaultBeginning !== 'began')
+		out.push(finding('bad-entry-type', `${at} declares defaultBeginning '${String(e.defaultBeginning)}'. Say 'perpetual' or 'began', or leave it out.`))
+	if (e.defaultDecayRate !== undefined && !(typeof e.defaultDecayRate === 'number' && Number.isFinite(e.defaultDecayRate) && e.defaultDecayRate >= 0 && e.defaultDecayRate <= 1))
+		out.push(finding('bad-entry-type', `${at} declares defaultDecayRate ${String(e.defaultDecayRate)}. A Decay rate is a number from 0 to 1: 0 is a fact, above 0 a living entry.`))
 	if (e.renderDepth !== undefined && !(RENDER_DEPTHS as readonly unknown[]).includes(e.renderDepth))
 		out.push(finding('bad-render-depth', `${at}.renderDepth is one of ${RENDER_DEPTHS.join(', ')}.`))
 	out.push(...ownersFindings(e.holders, `${at}.holders`, 'bad-holders'))
@@ -1070,6 +1086,8 @@ function aliasEntryTypes(d: Readable): RulesetEntryTypeDecl[] {
 			...(r.renderDepth !== undefined ? { renderDepth: r.renderDepth } : {}),
 			...(r.renames !== undefined ? { renames: r.renames } : {}),
 			...(r.retired !== undefined ? { retired: r.retired } : {}),
+			...(r.defaultBeginning !== undefined ? { defaultBeginning: r.defaultBeginning } : {}),
+			...(r.defaultDecayRate !== undefined ? { defaultDecayRate: r.defaultDecayRate } : {}),
 			...(entryable.has(r.id) ? {} : { entryable: false as const }),
 		}))
 }
@@ -1291,6 +1309,8 @@ export function _entryTypeAsRepertoire(e: RulesetEntryTypeDecl): RepertoireDecl 
 		...(e.renderDepth !== undefined ? { renderDepth: e.renderDepth } : {}),
 		...(e.renames ? { renames: e.renames } : {}),
 		...(e.retired ? { retired: e.retired } : {}),
+		...(e.defaultBeginning !== undefined ? { defaultBeginning: e.defaultBeginning } : {}),
+		...(e.defaultDecayRate !== undefined ? { defaultDecayRate: e.defaultDecayRate } : {}),
 		...(e.entryable !== false ? { entryable: true } : {}),
 	} as RepertoireDecl
 }

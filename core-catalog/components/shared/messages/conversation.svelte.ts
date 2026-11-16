@@ -31,6 +31,7 @@ import { setStatusTextResolver, statusTextIn } from "@serene-pub/core-catalog/co
 import type { RequestDeclineCode, StatusText } from "@serene-pub/sdk/component"
 import { composerTargetOf } from "../composer/target"
 import { boundaryOffer, laneOf, markedRun, type BoundaryOffer, type SceneMarkRow } from "./sceneMarks"
+import { anyGenerating, indexRowsById, rowWithId, scenedSetOf } from "./rowFacts"
 import { interleaveByAnchor, interleaveMode, interleaveSlug, isInterleavedRow, rowKindOf, rowKindsOf, rowsByKind } from "./interleave"
 
 /** A seat's participant reference, as the conversation cast carries it. */
@@ -188,6 +189,17 @@ export function createConversation(widget: WidgetContextRef, options: Conversati
 		// 🚧 A journal's kinds (§16): the named ones, a round under its `did` line.
 		return rowsByKind(anchored as Array<(typeof anchored)[number] & { metadata?: unknown }>, rowKinds)
 	})
+
+	/**
+	 * Facts the rows read off the whole list, once per list change: whether
+	 * any row is being written, each row by id (the first on a duplicate), the
+	 * lines a scene has captured, and the count. A row reads these O(1) instead
+	 * of scanning the list on every streamed token.
+	 */
+	const generatingNow = $derived(anyGenerating(ctx().messages.v1))
+	const rowIndex = $derived(indexRowsById(ctx().messages.v1))
+	const scenedSet = $derived(scenedSetOf(dossier?.scened))
+	const messageTotal = $derived(ctx().messages.v1.length)
 
 	// The host's summary finished: the selection it was handed ends.
 	let summaryEnded: number | null = null
@@ -356,6 +368,22 @@ export function createConversation(widget: WidgetContextRef, options: Conversati
 		/** The rows this copy's log holds — its channels' (S1), in the host's order. */
 		get rows() {
 			return rows
+		},
+		/** Whether any line of the host's log is being written. */
+		get anyGenerating() {
+			return generatingNow
+		},
+		/** A line of the host's log by id; the first on a duplicate id, as `find` answers. */
+		rowById(id: unknown) {
+			return rowWithId(rowIndex, id)
+		},
+		/** Whether a scene has already captured this line. */
+		isScened(id: number): boolean {
+			return scenedSet.has(id)
+		},
+		/** How many lines the host's log holds. */
+		get messageCount() {
+			return messageTotal
 		},
 		/** The channels this copy shows, or `null` for every channel. */
 		get channels() {
@@ -689,7 +717,7 @@ export function createConversation(widget: WidgetContextRef, options: Conversati
 			},
 			toggle(subject: Subject) {
 				// A line a scene already captured cannot join another.
-				if (dossier?.scened.includes(subject.id)) return
+				if (scenedSet.has(subject.id)) return
 				if (selected.has(subject.id)) selected.delete(subject.id)
 				else selected.add(subject.id)
 			},
@@ -704,7 +732,7 @@ export function createConversation(widget: WidgetContextRef, options: Conversati
 			range(index: number, toward: "above" | "below") {
 				// The log's own rows: `index` counts the lines this copy draws.
 				const list = rows
-				const taken = new Set(dossier?.scened ?? [])
+				const taken = scenedSet
 				const step = toward === "above" ? -1 : 1
 				for (let i = index; i >= 0 && i < list.length; i += step) {
 					const id = list[i].id

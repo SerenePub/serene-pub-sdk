@@ -1771,11 +1771,12 @@ test('the turn line is one row: at rest, who is next, and nothing about the run 
 	}
 })
 
-test('while the reply streams the pill is live, and the one Stop is the composer\'s', { timeout: 120_000 }, async () => {
+test('while the reply streams the line says nothing on its left, and the one Stop is the composer\'s', { timeout: 120_000 }, async () => {
 	const view = await mountTurnLine({ reply: { isGenerating: true, content: '' } })
 	try {
-		assert.equal(text(view, 'messages.turn-line-status'), 'Wren is thinking')
-		assert.equal(view.query(part('messages.turn-line-status'))?.getAttribute('data-turn-state'), 'live')
+		// The row says *Wren is typing* beside the name and the run's card says
+		// it above the composer: no third copy here (owner, 2026-11-13).
+		assert.equal(view.query(part('messages.turn-line-status')), null)
 		assert.ok(!view.query(part('messages.turn-line-continue')), 'no Continue while the reply streams')
 		// 🚧 One Stop per run (2026-10-18, the 100-turn walk #28): the composer
 		// right under the line already offers it, so the line does not.

@@ -222,6 +222,18 @@ export type HostFrameMessage =
 	  }
 	| { t: 'session'; session: SessionV1 }
 	| { t: 'messages'; messages: MessageV1[] }
+	/**
+	 * Replace the held row with this `id` — in `messages` and in any `channel`
+	 * list holding it; an id not held is ignored. Adds and removes still arrive
+	 * as full `messages` / `channel` lists. A host sends it only to a peer that
+	 * takes it: a component's wire (core's `WidgetWireOptions.peerTakesOneMessage`),
+	 * or a frame that declared `takes: ['message']` on its `ready`. It comes when
+	 * exactly one held row changed, that row is still generating, and ids, order
+	 * and lanes are unchanged. Everything else arrives as full `messages` /
+	 * `channel` lists: the row's first appearance (a row joining the log is an
+	 * add), every add / remove / reorder / lane move, and the settled row (no
+	 * longer generating). It only ever replaces a row the receiver already holds.
+	 */
 	| { t: 'message'; message: MessageV1 }
 	| { t: 'channel'; channel: string; messages: MessageV1[] }
 	| { t: 'props'; props: WidgetPayload }
@@ -356,7 +368,30 @@ export type HostFrameMessage =
  * @ruling C0b
  */
 export type FrameHostMessage =
-	| { t: 'ready' }
+	| {
+			t: 'ready'
+			/**
+			 * 🚧 The host messages this frame takes beyond the ones every frame
+			 * gets. One entry today, `'message'`: declared, a streamed update to a
+			 * row the frame already holds arrives as `{ t: 'message' }` (that one
+			 * row, to replace by id) instead of the whole list again.
+			 *
+			 * Not a grant: it asks for nothing the frame is not already sent — the
+			 * row is the same row the lists carry, under the same lane scoping. Not
+			 * a read: it says nothing about which sections the frame wants.
+			 *
+			 * Absent, empty, or without `'message'`: full lists, always, as before.
+			 * Read on every `ready`: a replayed `ready` without it turns it off, and
+			 * a new port starts without it. A frame may ignore `message` only by not
+			 * declaring it. A host that predates this field ignores it and keeps
+			 * posting full lists, so a declaring frame still handles `messages` and
+			 * `channel`.
+			 *
+			 * @experimental
+			 * @ruling ★P14 (2026-11-13), ★M-1 (2026-11-14)
+			 */
+			takes?: 'message'[]
+	  }
 	/**
 	 * ⏳ Fire a function by name.
 	 *
@@ -463,6 +498,9 @@ export type FrameHostMessage =
  * without breaking the wire — never that the host will act on them. A frame
  * that needs an answer must therefore tolerate not getting one, just as it
  * ignores a host message it has never heard of.
+ *
+ * `ready`'s optional `takes` is part of 2; it needs no new version, because a
+ * host that does not read it keeps the old behaviour (full lists).
  *
  * A v1 frame keeps working unchanged: it never sends the frame → host
  * additions, and it must already ignore host messages it does not recognise. A

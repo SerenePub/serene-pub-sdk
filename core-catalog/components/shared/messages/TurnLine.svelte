@@ -5,14 +5,19 @@
 	 * combined"): ONE row between the log and the composer, in two halves.
 	 *
 	 * - **Left, what the last run is doing** (`messages.turn-line-run`): a
-	 *   status pill read off the newest reply in this log — *Wren is
-	 *   thinking* while it streams (the row's own run status), *Last run
+	 *   status pill read off the newest reply in this log — *Last run
 	 *   failed · <the row's error>* — then *Review N changes* when proposals
-	 *   wait for the viewer. At rest it says nothing (polish parity L1,
+	 *   wait for the viewer. While a reply streams it says nothing: the row
+	 *   says it beside the name, and the run's card above the composer too
+	 *   (owner, 2026-11-13). At rest it says nothing (polish parity L1,
 	 *   2026-10-24: one control row under the log): *Wren replied · 6.2 s*,
 	 *   *Last run stopped* and *Inspect run* are the newest reply's ⋮ menu's
 	 *   (`MessageControls`), and the pill is *Review N changes* alone when
-	 *   something waits.
+	 *   something waits. When none of those holds the left half, background
+	 *   work in this session says so in one short line (*Summarizing <scene>*,
+	 *   *<routine> is running*, or a count with the list in its tooltip); a
+	 *   failed run and Review always win it, and it stays quiet while a reply
+	 *   streams. It informs: no Stop.
 	 * - **Right, who is next** (`messages.turn-line-next`): who is typing (the
 	 *   page's `session-banners` view), then `NextCharacterBlock` exactly as
 	 *   it always drew — or **Stop** while the reply streams, or **Try again**
@@ -25,7 +30,6 @@
 	 * Reads only the conversation (its rows, its dossier, its events); acts
 	 * only through its verbs and requests.
 	 */
-	import type { StatusText } from "@serene-pub/sdk/component"
 	import type { NextUp } from "../turn-line/settings"
 	import NextCharacterBlock from "./NextCharacterBlock.svelte"
 	import StateProposalList from "./StateProposalList.svelte"
@@ -80,28 +84,15 @@
 		return "done"
 	})
 
-	/** Who wrote the reply, as the page named the line. */
-	const speaker = $derived.by((): string | null => {
-		if (!reply) return null
-		const named = dossier?.lines[reply.id]?.speaker.name
-		if (named) return named
-		if (reply.speakerLabel) return reply.speakerLabel
-		if (reply.isNarratorResponse) return dossier?.turn.ownVoiceName || "The narrator"
-		return null
-	})
-
 	/**
-	 * The pill while something is happening: a reply being written, or the
-	 * last one failed. A finished or stopped run says nothing here — its
-	 * reply's ⋮ menu says it.
+	 * The pill while something needs saying here: the last run failed. A reply
+	 * being written says nothing on this line: its own row says *Wren is
+	 * typing* beside the name, and the run's card above the composer says it
+	 * with the step; a third copy here was noise (owner, 2026-11-13). A
+	 * finished or stopped run says nothing either: its reply's ⋮ menu says it.
 	 */
 	const status = $derived.by((): string => {
 		if (!reply || !turnState) return ""
-		if (turnState === "live")
-			return (
-				conv.statusText(reply.generationStatus as StatusText | null | undefined) ||
-				`${speaker ?? "The reply"} is thinking`
-			)
 		if (turnState === "failed") return `Last run failed · ${reply.error!.message}`
 		return ""
 	})
@@ -136,6 +127,30 @@
 	/** The link beside the pill: Review, only when the pill is not already it. */
 	const hasSideLinks = $derived(waiting.length > 0 && !!status)
 	let panelOpen = $state(false)
+	/** The background list's own open state: Review's popover and this one are two popovers, and one opening must not open the other when the line changes hands. */
+	let backgroundOpen = $state(false)
+
+	/**
+	 * Background work for this session: scene summaries under way (the
+	 * owner's scene list is the one kept current) then the routines the host
+	 * names as running.
+	 */
+	const backgroundItems = $derived.by((): string[] => {
+		const items: string[] = []
+		if (dossier?.isOwner)
+			for (const scene of dossier.scenes)
+				if (scene.summaryStatus === "running") items.push(scene.name?.trim() ? `Summarizing ${scene.name.trim()}` : "Summarizing a scene")
+		for (const name of dossier?.runningRoutineNames ?? []) items.push(`${name} is running`)
+		return items
+	})
+	/** The left half's text for background work: nothing while a reply, a failure or Review holds it. */
+	const backgroundLine = $derived(
+		!backgroundItems.length || status || hasLinks || turnState === "live"
+			? ""
+			: backgroundItems.length === 1
+				? backgroundItems[0]
+				: `${backgroundItems.length} things are running in the background`
+	)
 
 	const showNext = $derived(nextUp !== "hidden" && !!dossier && !dossier.readOnly)
 </script>
@@ -143,7 +158,7 @@
 <!-- The turn line's parts (`messages.turn-line*`, STYLE-GUIDE §6.16): no
      look here; the default widget stylesheet draws them. -->
 <div data-widget-part="messages.turn-line turn-line.turn-line" data-turn-state={turnState ?? undefined}>
-	{#if status || hasLinks}
+	{#if status || hasLinks || backgroundLine}
 		<div data-widget-part="messages.turn-line-run turn-line.run">
 			{#if hasLinks}
 				<!-- `sp-popover` (§3.5): the pill is the trigger; its panel holds
@@ -185,6 +200,34 @@
 						{/if}
 					</div>
 				</sp-popover>
+			{:else if backgroundLine && backgroundItems.length > 1}
+				<sp-popover
+					placement="top-start"
+					label="Running in the background"
+					open={backgroundOpen}
+					onopen-change={(e: CustomEvent<{ open: boolean }>) => (backgroundOpen = e.detail.open)}
+				>
+					<button
+						slot="trigger"
+						type="button"
+						data-widget-part="messages.turn-line-status turn-line.status"
+						title={backgroundItems.join("\n")}
+					>
+						<span data-widget-part="messages.turn-line-status-text turn-line.status-text">{backgroundLine}</span>
+						<sp-icon name="chevron-up" size="12" data-widget-part="messages.turn-line-status-more turn-line.status-more"></sp-icon>
+					</button>
+					<div data-widget-part="messages.turn-line-panel turn-line.panel">
+						<ul data-widget-part="turn-line.background-list">
+							{#each backgroundItems as item, i (i)}
+								<li>{item}</li>
+							{/each}
+						</ul>
+					</div>
+				</sp-popover>
+			{:else if backgroundLine}
+				<span data-widget-part="messages.turn-line-status turn-line.status" title={backgroundLine}>
+					<span data-widget-part="messages.turn-line-status-text turn-line.status-text">{backgroundLine}</span>
+				</span>
 			{:else}
 				<span data-widget-part="messages.turn-line-status turn-line.status" data-turn-state={turnState ?? undefined} title={status}>
 					<span data-widget-part="messages.turn-line-status-text turn-line.status-text">{status}</span>

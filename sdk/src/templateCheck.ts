@@ -38,10 +38,21 @@
  */
 
 import Handlebars from 'handlebars'
-import { Liquid, Tag, Hash, Value, TokenKind, analyzeSync, toValueSync } from 'liquidjs'
+import {
+	ForTag,
+	Hash,
+	Liquid,
+	Output,
+	Tag,
+	TokenKind,
+	Value,
+	analyzeSync,
+	toValueSync,
+} from 'liquidjs'
 import type { Context, Emitter, TagToken, Template, TopLevelToken } from 'liquidjs'
 import { handlebars as handlebarsEngine, liquid as liquidEngine } from './engines.js'
 import {
+	asVarField,
 	enterHandlebarsBlock,
 	nearestName,
 	resolveHandlebarsPath,
@@ -52,7 +63,12 @@ import {
 	type HandlebarsReach,
 } from './handlebarsReach.js'
 import { resolvePath } from './template.js'
-import { VARIABLE_LAYOUT_HELPER, parseVariableLayoutReference } from './variableLayouts.js'
+import {
+	FORMAT_DATE_DELTA_HELPER,
+	FORMAT_DATE_HELPER,
+	VARIABLE_LAYOUT_HELPER,
+	parseVariableLayoutReference,
+} from './variableLayouts.js'
 import type {
 	PathResolution,
 	TemplateCheckOptions,
@@ -250,6 +266,31 @@ const laidOutByOf = (decl: VarDecl | undefined): string | undefined =>
 		? decl.laidOutBy
 		: undefined
 
+/** A date value, by shape: an object whose `year` is an object carrying a numeric `number`. */
+const isDateShape = (f: VarField) => {
+	const year = f.fields?.year
+	return f.type === 'object' && year?.type === 'object' && year.fields?.number?.type === 'number'
+}
+
+/** A date delta, by shape: an object with a `sign`. */
+const isDateDeltaShape = (f: VarField) => f.type === 'object' && !!f.fields?.sign
+
+/** What the date helper and filter each take, by name. */
+const DATE_SHAPES: Record<string, { is: (f: VarField) => boolean; what: string; example: string }> = {
+	[FORMAT_DATE_HELPER]: {
+		is: isDateShape,
+		what: 'a date',
+		example: "a row's date or currentDate",
+	},
+	[FORMAT_DATE_DELTA_HELPER]: {
+		is: isDateDeltaShape,
+		what: 'a date delta',
+		example: "a row's dateDelta",
+	},
+}
+
+const withArticle = (f: VarField) => (f.type === 'object' ? 'an object' : `a ${f.type}`)
+
 class FindingSink {
 	readonly findings: TemplateFinding[] = []
 	private readonly seen = new Set<string>()
@@ -364,6 +405,76 @@ class FindingSink {
 			...(suggestion ? { suggestion } : {}),
 			...this.where(line, column, name.length, tag),
 		})
+	}
+
+	/** A typed value treated as a shape it is not. Always a warning: the engines render it anyway. */
+	shapeMismatch(path: string, message: string, fix: string, at: At, tag?: Span) {
+		this.push({
+			kind: 'shape-mismatch',
+			severity: 'warning',
+			name: path,
+			path,
+			message,
+			fix,
+			...at,
+			...(tag ? { tag } : {}),
+		})
+	}
+
+	/** A value written bare whose declared type is not text. */
+	printedBare(field: VarField, path: string, at: At, tag?: Span) {
+		if (field.type !== 'object' && field.type !== 'list' && field.type !== 'record') return
+		const [what, fix] =
+			field.type === 'object'
+				? [
+						'an object, so printing it writes [object Object]',
+						'print one of its fields, loop over it, or pass it to a helper (formatDate for a date)',
+					]
+				: field.type === 'list'
+					? [
+							'a list, so printing it writes its entries run together, not their fields',
+							'loop over it, print one of its entries, or pass it to a helper',
+						]
+					: [
+							'a record, so printing it writes [object Object]',
+							'loop over it, print one of its entries, or pass it to a helper',
+						]
+		const sentence = fix[0]!.toUpperCase() + fix.slice(1)
+		this.shapeMismatch(path, `'${path}' is ${what}. ${sentence}.`, fix, at, tag)
+	}
+
+	/** A loop over a value that is not a list. */
+	loopOver(field: VarField, path: string, at: At, tag?: Span) {
+		if (field.type === 'list' || field.type === 'record') return
+		const message =
+			field.type === 'object'
+				? `'${path}' is an object with fixed fields, not a list, so looping over it walks its field names and values, not entries. Print its fields by name, or loop over a list.`
+				: `'${path}' is ${withArticle(field)}, not a list, so looping over it does not visit entries. Loop over a list, or print it directly.`
+		this.shapeMismatch(path, message, 'loop over a list, or print the value directly', at, tag)
+	}
+
+	/** `@key` where the loop is over a list. */
+	listKey(at: At, tag?: Span) {
+		this.shapeMismatch(
+			'@key',
+			"A list's entries have positions, not keys, so '@key' is the position. A layout written for a keyed value reads like this; read the entry's own fields instead.",
+			"read the entry's own fields instead of '@key'",
+			at,
+			tag,
+		)
+	}
+
+	/** A date helper or filter given a typed value that is not the shape it takes. */
+	dateInput(helper: string, field: VarField, path: string, at: At, tag?: Span) {
+		const shape = DATE_SHAPES[helper]
+		if (!shape || shape.is(field)) return
+		this.shapeMismatch(
+			path,
+			`'${path}' is ${withArticle(field)}, not ${shape.what}, so ${helper} cannot format it. Pass ${shape.what} (${shape.example}).`,
+			`pass ${shape.what} to ${helper}`,
+			at,
+			tag,
+		)
 	}
 
 	/** Report whatever a resolution says is wrong. */
@@ -565,11 +676,16 @@ function walkHandlebars(
 		}
 	}
 
+	/** The nearest `each` is over a declared list: `@key` there is a position. */
+	let eachOverList = false
+
 	const ref = (node: HbsNode | undefined, reach: HandlebarsReach, tag: Span | undefined) => {
 		if (!node) return
 		if (node.type === 'SubExpression') return call(node as HbsCall, reach, tag)
 		if (!isPath(node)) return
 		const path = readPath(node)
+		if (path.data && eachOverList && !path.depth && path.parts.join('.') === 'key')
+			sink.listKey(atOf(node.loc), tag)
 		if (path.data || !path.parts.length) return
 		const r = resolveHandlebarsPath(path, reach, scope)
 		const written = node.original || path.parts.join('.')
@@ -645,6 +761,11 @@ function walkHandlebars(
 			)
 		else if (name === undefined) ref(node.path, reach, tag)
 		args(node, reach, tag)
+		const first = node.params?.[0]
+		if (name !== undefined && name in DATE_SHAPES && isPath(first)) {
+			const field = asVarField(typeOfHandlebarsPath(readPath(first), reach, scope))
+			if (field) sink.dateInput(name, field, first.original, atOf(first.loc), tag)
+		}
 	}
 
 	const program = (p: HbsProgram | undefined, reach: HandlebarsReach) => {
@@ -662,7 +783,12 @@ function walkHandlebars(
 				// `{{log}}`-style: a bare name that IS a helper is a call, not a read.
 				const name = simpleName(m.path)
 				if (name !== undefined && helpers.has(name)) return
-				return ref(m.path, reach, tag)
+				ref(m.path, reach, tag)
+				if (isPath(m.path)) {
+					const field = asVarField(typeOfHandlebarsPath(readPath(m.path), reach, scope))
+					if (field) sink.printedBare(field, m.path.original, atOf(m.path.loc), tag)
+				}
+				return
 			}
 			case 'BlockStatement': {
 				const b = node as HbsBlock
@@ -686,10 +812,17 @@ function walkHandlebars(
 					(helper === 'each' || helper === 'with') && isPath(first)
 						? typeOfHandlebarsPath(readPath(first), reach, scope)
 						: undefined
+				if (helper === 'each' && isPath(first)) {
+					const field = asVarField(target)
+					if (field) sink.loopOver(field, first.original, atOf(first.loc), tag)
+				}
+				const outerEachOverList = eachOverList
+				if (helper === 'each') eachOverList = asVarField(target)?.type === 'list'
 				program(
 					b.program,
 					enterHandlebarsBlock(reach, helper, target, b.program?.blockParams ?? []),
 				)
+				eachOverList = outerEachOverList
 				// An `{{else}}` runs in the reach the block was opened in: an
 				// `each` over nothing, a `with` of nothing — never the element.
 				program(
@@ -889,6 +1022,9 @@ function walkLiquid(templates: Template[], src: string, scope: TemplateScope, si
 				tag,
 			)
 		})
+	// A global use by where it starts: loop variables and assigns are not in
+	// `globals`, so a shape is only judged on a name the scope supplies.
+	const typedAt = new Map<number, VarField>()
 	for (const [root, uses] of Object.entries(analysis.globals))
 		for (const use of uses) {
 			const { row, col } = use.location
@@ -897,9 +1033,13 @@ function walkLiquid(templates: Template[], src: string, scope: TemplateScope, si
 			// A dynamic segment (`a[k]`) ends what can be checked; `k` is
 			// reported on its own, as the analyser lists it separately.
 			const segs: string[] = []
+			let whole = true
 			for (const s of use.segments.slice(1)) {
 				if (typeof s === 'string' || typeof s === 'number') segs.push(String(s))
-				else break
+				else {
+					whole = false
+					break
+				}
 			}
 			const decl = scope[root]
 			if (decl === undefined) {
@@ -908,7 +1048,55 @@ function walkLiquid(templates: Template[], src: string, scope: TemplateScope, si
 			}
 			const r = resolveLiquidPath(decl, segs, root)
 			if (!r.ok) sink.badPath(r, root, written, row, col)
+			else if (whole && r.checked && r.field) typedAt.set(start, r.field)
 		}
+	liquidShapes(templates, lines, typedAt, sink)
+}
+
+/** The written path a Liquid token spans, when it is a plain property access. */
+const liquidPathToken = (t: unknown): { begin: number; end: number; text: string } | undefined => {
+	const tok = t as { kind?: number; begin: number; end: number; getText(): string } | undefined
+	return tok?.kind === TokenKind.PropertyAccess
+		? { begin: tok.begin, end: tok.end, text: tok.getText() }
+		: undefined
+}
+
+/** Shape mismatches in Liquid: an output with no filter, a `for` collection, a date filter's input. */
+function liquidShapes(
+	templates: Template[],
+	lines: number[],
+	typedAt: ReadonlyMap<number, VarField>,
+	sink: FindingSink,
+) {
+	const at = (p: { begin: number; end: number }): At => ({
+		...positionAtOffset(lines, p.begin),
+		start: p.begin,
+		end: p.end,
+	})
+	const typed = (t: unknown) => {
+		const p = liquidPathToken(t)
+		const field = p && typedAt.get(p.begin)
+		return p && field ? { p, field } : undefined
+	}
+	liquidNodes(templates, (t, tag) => {
+		if (t instanceof Output) {
+			const postfix = t.value.initial.postfix as unknown[]
+			const first = postfix.length === 1 ? typed(postfix[0]) : undefined
+			if (!first) return
+			const filter = t.value.filters[0]
+			if (!filter) sink.printedBare(first.field, first.p.text, at(first.p), tag)
+		} else if (t instanceof ForTag) {
+			const c = typed(t.collection)
+			if (c) sink.loopOver(c.field, c.p.text, at(c.p), tag)
+		}
+	})
+	for (const { value, tag } of liquidValues(templates)) {
+		const postfix = value.initial.postfix as unknown[]
+		const first = postfix.length === 1 ? typed(postfix[0]) : undefined
+		const filter = value.filters[0]
+		if (first && filter && filter.name in DATE_SHAPES)
+			sink.dateInput(filter.name, first.field, first.p.text, at(first.p), tag)
+	}
 }
 
 /** A tag or output's `{{ … }}`/`{% … %}` span. */
@@ -924,21 +1112,26 @@ const tokenSpan = (t: Template): Span | undefined => {
  */
 function liquidValues(templates: Template[]): { value: Value; tag: Span | undefined }[] {
 	const out: { value: Value; tag: Span | undefined }[] = []
-	const visit = (t: Template) => {
-		const tag = tokenSpan(t)
+	liquidNodes(templates, (t, tag) => {
+		const impl = t as unknown as { arguments?: () => Iterable<unknown> }
+		if (impl.arguments)
+			for (const arg of impl.arguments()) if (arg instanceof Value) out.push({ value: arg, tag })
+	})
+	return out
+}
+
+/** Every node of a parsed template, children after their parent, in source order. */
+function liquidNodes(templates: Template[], visit: (t: Template, tag: Span | undefined) => void) {
+	const walk = (t: Template) => {
+		visit(t, tokenSpan(t))
 		const impl = t as unknown as {
-			arguments?: () => Iterable<unknown>
 			children?: (partials: boolean, sync: boolean) => unknown
 		}
-		if (impl.arguments)
-			for (const arg of impl.arguments())
-				if (arg instanceof Value) out.push({ value: arg, tag })
 		if (impl.children)
 			for (const child of (toValueSync(impl.children(false, true)) as Template[]) ?? [])
-				visit(child)
+				walk(child)
 	}
-	for (const t of templates) visit(t)
-	return out
+	for (const t of templates) walk(t)
 }
 
 type LiquidLayoutCall =

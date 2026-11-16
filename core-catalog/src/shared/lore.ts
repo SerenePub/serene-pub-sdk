@@ -13,6 +13,7 @@ import * as C from '@serene-pub/contracts'
 import type { LoreMatch } from '@serene-pub/contracts'
 import { chainOf, jsonPart, textPart, on, type Chain, type NodeOn, type ReadOn, type Wiring } from './calls.js'
 import { bareEntryTypeId } from '../registry/entries.js'
+import { seedScript } from './scriptSeed.js'
 
 /**
  * 🚧 One lore entry per item of a list a step produced (sweep lore/people/places, DC places/people/cairns, Remember
@@ -49,9 +50,11 @@ export function fileLore<B extends Chain>(
 		sources?: ReadOn<B>
 		/** 🚧 Find-or-update by the item's own name within `entryType`. Default off. */
 		matchByName?: boolean
+		/** 🚧 The ids of the entries the model was shown (`entries-named@1`'s `ids`), read with `matchByName`. */
+		shown?: ReadOn<B>
 	},
 ): any {
-	const { review, sources } = opts
+	const { review, sources, shown } = opts
 	const rv = (s: string) => (review ? `${s} (for review)` : s)
 	return jsonPart(c, w, 'list', opts.from, opts.member, rv(opts.listLabel)).each(
 		opts.each,
@@ -78,6 +81,7 @@ export function fileLore<B extends Chain>(
 						...(opts.links ? { links: $.links.main } : {}),
 						...(sources ? { sources: (sources as any)($) } : {}),
 						...(opts.matchByName ? { match: { name: $.name.text } } : {}),
+						...(shown ? { shown: (shown as any)($) } : {}),
 						params: slot.params(),
 					}),
 				{ expose: { label: opts.writeLabel } },
@@ -121,3 +125,42 @@ export function rememberNote<B extends Chain>(
 		opts.expose ? { expose: opts.expose } : undefined,
 	) as never
 }
+
+/**
+ * 🚧 `core:script/entries-named-brief`: show the model what is already kept.
+ * Handed `{ brief, entries, modes?, duties?, lists? }` — `brief` the step's question as text, `entries` the
+ * `core:query/entries-named@1`'s `main`, `modes` the duties' modes and `duties` the duty keys this brief serves
+ * (a duty is on when its mode is `full` or `review`, as the Story scripts' `modeOf` reads it), `lists` the duty each
+ * entry type is written by (bare type id → duty key): an entry whose duty is off is left out, and each line names its list. Returns `{ brief }`:
+ * unchanged, byte for byte, when `entries` is empty or when `duties` is given and none of them is on; else the brief, then the entries' names and whole texts with
+ * the rule for returning one (an entry a person wrote is marked).
+ * @experimental
+ */
+export const ENTRIES_NAMED_BRIEF_SCRIPT = seedScript(
+	'core:script/entries-named-brief',
+	'Show the model what is already kept',
+	`
+var v = value || {};
+var brief = typeof v.brief === "string" ? v.brief : "";
+var entries = Array.isArray(v.entries) ? v.entries : [];
+var modes = v.modes && typeof v.modes === "object" ? v.modes : {};
+var duties = Array.isArray(v.duties) ? v.duties : null;
+var anyOn = true;
+if (duties && duties.length) {
+	anyOn = false;
+	for (var d = 0; d < duties.length; d++) if (modes[duties[d]] === "full" || modes[duties[d]] === "review") anyOn = true;
+}
+if (!entries.length || !anyOn) return { brief: brief };
+var lists = v.lists && typeof v.lists === "object" ? v.lists : null;
+var lines = [];
+for (var i = 0; i < entries.length; i++) {
+	var e = entries[i] && typeof entries[i] === "object" ? entries[i] : {};
+	var list = lists ? lists[String(e.entryType || "").split("@")[0]] : null;
+	if (lists && !(modes[list] === "full" || modes[list] === "review")) continue;
+	lines.push("- " + (list ? "(" + list + ") " : "") + JSON.stringify({ name: e.name, content: e.content }) + (e.byPerson === true ? " (written by a person: keep its facts and wording unless these lines changed them)" : ""));
+}
+if (!lines.length) return { brief: brief };
+var block = "The story already keeps the entries below. For each one: if these lines changed it or added a fact about it, return it under exactly the same name, with its whole text rewritten to include the change. If nothing about it changed, leave it out. Never put a change to one of them under another name; a new name is only for something that has no entry yet." + (lists ? " Return each one in the list named before it." : "") + "\\n\\nAlready kept:\\n" + lines.join("\\n");
+return { brief: brief + "\\n\\n" + block };
+`,
+)

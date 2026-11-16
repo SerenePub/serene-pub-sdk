@@ -32,6 +32,11 @@
  * not yet compiled, by day (`unfiledDays`), which the view draws as *Not yet
  * compiled* under Now.
  *
+ * 🚧 A lorebook with no timeline (owner 2026-11-15, ★T-C6; `timeline`
+ * false): the view draws no clock, no Now, no Earlier and no days — the
+ * session's scenes (all of them, in played order) and its open scene stay,
+ * the open scene without its date; the widget says why in the clock's place.
+ *
  * Every sentence is English source handed through the widget's `t`, so the
  * same words speak the viewer's language natively or in a worker.
  *
@@ -247,7 +252,7 @@ export interface ChronicleView {
 	state: 'loading' | 'no-book' | 'ready'
 	/** The one line said instead of the rest (no lorebook). */
 	empty: string | null
-	/** The clock head; null when the `clock` setting is off or before an answer. */
+	/** The clock head; null when the `clock` setting is off, the lorebook keeps no timeline, or before an answer. */
 	clock: ChronicleClockView | null
 	/** The viewer may write: the session's owner, never a guest seat. */
 	canWrite: boolean
@@ -259,7 +264,7 @@ export interface ChronicleView {
 	nowEmpty: string | null
 	/** 🚧 The session's open scene, drawn under the clock; null when none is open. */
 	openScene: ChronicleOpenSceneView | null
-	/** That entry's scenes from this session, oldest first. */
+	/** That entry's scenes from this session, oldest first. 🚧 With the timeline off (`timeline` false), every scene of this session on its line, in played order. */
 	scenes: ChronicleSceneView[]
 	/** *Summarize scene* (owner only, in a genre that captures scenes). */
 	canSummarize: boolean
@@ -352,10 +357,11 @@ export function chronicleView(
 	if (result.lorebookId === null)
 		return { ...none, state: 'no-book', empty: t('This session reads no lorebook.') }
 
+	const timeless = result.timeline === false
 	const canWrite = !result.ownerOnly && viewer?.isGuest !== true
 	const c = result.clock
 	const step = chronicleStep(c.present)
-	const clock: ChronicleClockView | null = settings.clock
+	const clock: ChronicleClockView | null = settings.clock && !timeless
 		? {
 				date: c.present ? c.label || String(c.present.year) : t('No date yet'),
 				note: c.own
@@ -385,13 +391,15 @@ export function chronicleView(
 			...none,
 			state: 'ready',
 			clock,
-			ownerOnly: t(
-				"This session's history entries and scenes are its lorebook owner's to read.",
-			),
+			ownerOnly: timeless
+				? t("This session's scenes are its lorebook owner's to read.")
+				: t("This session's history entries and scenes are its lorebook owner's to read."),
 		}
 
-	const now = result.current ? entryView(result.current, t) : null
-	const earlier = result.earlier.slice(0, settings.earlierCount).map((e) => entryView(e, t))
+	const now = !timeless && result.current ? entryView(result.current, t) : null
+	const earlier = timeless
+		? []
+		: result.earlier.slice(0, settings.earlierCount).map((e) => entryView(e, t))
 	const cut = Math.max(0, result.earlierTotal - earlier.length)
 	const swatchOf = (order: number) =>
 		((order % CHRONICLE_SWATCHES) + CHRONICLE_SWATCHES) % CHRONICLE_SWATCHES
@@ -404,7 +412,7 @@ export function chronicleView(
 		? {
 				id: open.id,
 				name: open.name?.trim() || t('Open scene'),
-				since: open.since ? t('since {date}').replace('{date}', open.since) : '',
+				since: open.since && !timeless ? t('since {date}').replace('{date}', open.since) : '',
 				span: count(open.lineCount, '1 line', '{n} lines', t),
 				swatch: swatchOf(open.order),
 				cast: open.cast.map((c) => ({ name: c.name, evidence: c.evidence })),
@@ -440,9 +448,13 @@ export function chronicleView(
 		clock,
 		canWrite,
 		now,
-		nowEmpty: now ? null : t('No history entries yet. Open the lorebook to write the first.'),
+		nowEmpty: now || timeless ? null : t('No history entries yet. Open the lorebook to write the first.'),
 		openScene,
-		scenes: now ? result.scenes.map(sceneView) : [],
+		scenes: timeless
+			? (result.unfiledDays ?? []).flatMap((d) => d.scenes).map(sceneView)
+			: now
+				? result.scenes.map(sceneView)
+				: [],
 		canSummarize: canWrite && result.opensScenes,
 		summarizeAll:
 			summarizes && unsummarized > 0
@@ -458,7 +470,7 @@ export function chronicleView(
 					}
 				: null,
 		scenesEmpty:
-			now && !result.scenes.length ? t('No scenes from this session under it yet.') : null,
+			!timeless && now && !result.scenes.length ? t('No scenes from this session under it yet.') : null,
 		extend:
 			canWrite && result.ungraphedScenes > 0
 				? {
@@ -476,10 +488,10 @@ export function chronicleView(
 					}
 				: null,
 		earlier,
-		earlierHead: result.earlierTotal
+		earlierHead: !timeless && result.earlierTotal
 			? t('Earlier ({n})').replace('{n}', String(result.earlierTotal))
 			: null,
-		unfiled: (result.unfiledDays ?? [])
+		unfiled: (timeless ? [] : result.unfiledDays ?? [])
 			.filter((d) => d.scenes.length)
 			.map((d) => {
 				const date = d.label || (d.date ? String(d.date.year) : t('Undated'))
@@ -504,7 +516,7 @@ export function chronicleView(
 						: null,
 				}
 			}),
-		earlierMore: cut
+		earlierMore: !timeless && cut
 			? count(cut, '1 more in the lorebook', '{n} more in the lorebook', t)
 			: null,
 	}

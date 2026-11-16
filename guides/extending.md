@@ -310,6 +310,11 @@ const nightly = eventListener(SCHEDULED_WORK_PATH.instead, async (e, ctx) => {
   different value under one of its names, say so on that step, and the setting then offers your
   variable's layouts: `.task('prompt', ($) => C.assemble.v2({ … }), { renders: { characterLore:
   varRankedLore } })`.
+- **Don't flatten a variable in a node.** Hand a template the value in the shape its variable
+  declares (a list for a list, `date` for a date), not a string you built. The layouts the variable
+  offers are written for that shape, and the person picks how it prints. A value that doesn't fit
+  the declared scope is not laid out: the host writes it with the variable's floor, and the run's
+  receipt names the variable and why.
 - 🚧 **Earlier scenes.** To give a story voice the summaries of scenes whose lines left its prompt,
   wire `C.earlierScenes.v1({ scope, budget, params })` into Assemble's `earlierScenes` port and
   place `{{{earlierScenes}}}` in your template (the shipped Default does, after `{{{history}}}`).

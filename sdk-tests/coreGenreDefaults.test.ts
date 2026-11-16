@@ -318,6 +318,20 @@ describe("core's genres on registrations (lane 3)", () => {
 		assert.equal(PER_TURN.has(CADENCE), false)
 	})
 
+	test("Back's step is read off the registered genre: Story one message per press, the others the whole turn", () => {
+		// The registered declaration, as the host reads it (`getGenre`), never a
+		// test's own stand-in: a `history` written inside `shape` is ignored by
+		// `genre()`, and Story's sat there until 2026-11-13, so Back took the
+		// whole turn in every shipped build while every test that supplied the
+		// setting itself passed.
+		assert.deepEqual(SDK.getGenre('core:genre/story')?.history, { settle: 'on-commit', back: 'message' })
+		for (const id of ['core:genre/lair', 'core:genre/dungeon-crawler', 'core:genre/chat', 'core:genre/guide'])
+			assert.notEqual(SDK.getGenre(id)?.history?.back, 'message', id)
+		// And no core genre hides a `history` in its shape, where nothing reads it.
+		for (const g of SDK.genres())
+			assert.equal((g.shape as Record<string, unknown> | undefined)?.history, undefined, g.id)
+	})
+
 	test('the scene summaries routine (sense-sum, 2026-11-12): Story, the Lair and the crawl register it every 2 rounds at minAge 0; Minimal drops it; Chat and the Guide have none', () => {
 		const SPEC = 'core:spec/scene-summaries'
 		for (const g of genres()) {

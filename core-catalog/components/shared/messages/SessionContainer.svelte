@@ -165,6 +165,21 @@
 		messages.map((m) => (m.isHidden ? `${m.id}h` : m.id)).join(",")
 	)
 
+	/**
+	 * What the lane-and-order deriveds below read off a row — its id (order),
+	 * its channel (`cueAt`, `lanePlaces`, `laneById`, `shownOnLane`), whether
+	 * the copy draws it inline (`conv.isInterleaved`) and the line it is
+	 * anchored to (`anchorOf`) — and nothing else, so a streamed token that
+	 * changes none of them reruns none of those deriveds. Each reads the key,
+	 * then does its work under `untrack`. `drawnMessages` and the like hand
+	 * rows to the template, so they are never keyed this way.
+	 */
+	let laneKey = $derived(
+		messages
+			.map((m) => `${m.id}|${m.channel ?? ""}|${conv.isInterleaved(m) ? 1 : 0}|${anchorOf(m) ?? ""}`)
+			.join(",")
+	)
+
 	const NO_MARKS: SceneMarks = {
 		sceneOf: new Map(),
 		dividers: new Map(),
@@ -195,11 +210,15 @@
 	let cueAt = $derived.by(() => {
 		const out = new Map<number, { id: number; reason: string }>()
 		if (!showSceneMarkers) return out
-		const lanes = new Map(messages.map((m) => [m.id, laneOf(m.channel)]))
-		for (const c of conv.scenes.cues)
-			if (lanes.get(c.messageId) === laneOf(c.channel) && !out.has(c.messageId))
-				out.set(c.messageId, { id: c.id, reason: c.reason })
-		return out
+		void laneKey
+		const cues = conv.scenes.cues
+		return untrack(() => {
+			const lanes = new Map(messages.map((m) => [m.id, laneOf(m.channel)]))
+			for (const c of cues)
+				if (lanes.get(c.messageId) === laneOf(c.channel) && !out.has(c.messageId))
+					out.set(c.messageId, { id: c.id, reason: c.reason })
+			return out
+		})
 	})
 
 	let entryMarks = $derived.by((): Map<number, EntryMarks> => {
@@ -233,10 +252,14 @@
 	let settledMarkAfter = $derived.by((): number | null => {
 		const line = conv.settledThrough
 		if (line === null) return null
-		let best: number | null = null
-		for (const m of messages.filter((m) => shownOnLane(m)))
-			if (m.id <= line && (best === null || m.id > best)) best = m.id
-		return best
+		void laneKey
+		void conv.lane.current
+		return untrack(() => {
+			let best: number | null = null
+			for (const m of messages.filter((m) => shownOnLane(m)))
+				if (m.id <= line && (best === null || m.id > best)) best = m.id
+			return best
+		})
 	})
 
 	/**
@@ -245,8 +268,12 @@
 	 * what the reader can reach here, never every channel's rows.
 	 */
 	let lanePlaces = $derived.by(() => {
-		const shown = messages.filter((m) => shownOnLane(m))
-		return new Map(shown.map((m, i) => [m.id, { n: i + 1, of: shown.length }]))
+		void laneKey
+		void conv.lane.current
+		return untrack(() => {
+			const shown = messages.filter((m) => shownOnLane(m))
+			return new Map(shown.map((m, i) => [m.id, { n: i + 1, of: shown.length }]))
+		})
 	})
 
 	/**
@@ -254,7 +281,10 @@
 	 * where its anchor is — on the anchor's lane — and none is ever the
 	 * log's last line, so the anchor keeps the newest line's controls.
 	 */
-	const laneById = $derived(new Map(messages.map((m) => [m.id, m.channel || "main"])))
+	const laneById = $derived.by(() => {
+		void laneKey
+		return untrack(() => new Map(messages.map((m) => [m.id, m.channel || "main"])))
+	})
 	/**
 	 * 🚧 The **dice fold** (PLAN-sheet-widget §16, `interleaveAs: fold`): an
 	 * interleaved row is one head line — the host's summary, else its first
@@ -266,9 +296,12 @@
 	const openFolds = new SvelteSet<number>()
 	const folded = (msg: MessageV1) => conv.interleaveAs === "fold" && conv.isInterleaved(msg)
 	const lastOwnId = $derived.by((): number | null => {
-		for (let i = messages.length - 1; i >= 0; i--)
-			if (!conv.isInterleaved(messages[i]!)) return messages[i]!.id
-		return null
+		void laneKey
+		return untrack(() => {
+			for (let i = messages.length - 1; i >= 0; i--)
+				if (!conv.isInterleaved(messages[i]!)) return messages[i]!.id
+			return null
+		})
 	})
 	function shownOnLane(msg: MessageV1): boolean {
 		const lane = conv.lane.current

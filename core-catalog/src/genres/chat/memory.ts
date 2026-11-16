@@ -24,14 +24,15 @@ import {
 	jsonPart,
 	modelCall,
 	on,
+	scriptStep,
 	textPart,
 	wiring,
 	type BranchOf,
 	type NodeOn,
 } from '../../shared/calls.js'
-import { fileLore } from '../../shared/lore.js'
+import { ENTRIES_NAMED_BRIEF_SCRIPT, fileLore } from '../../shared/lore.js'
 import { ASSISTANT_PROMPT_KEYS } from '../../seed/prompts.js'
-import { worldLoreEntryType } from '../../registry/entries.js'
+import { bareEntryTypeId, worldLoreEntryType } from '../../registry/entries.js'
 
 /** @experimental */
 export const ASSISTANT_MEMORY_SPEC_ID = 'core:spec/assistant-memory'
@@ -59,7 +60,39 @@ export const assistantMemorySpec = () => {
 			})
 			.junction('memory', { on: ($) => $.input.routine }, (j) =>
 				// Every firing (the host never fires a routine that is Off); the notes junction reads the mode.
-				j.when('due', { path: (v: RoutineFiring) => v.mode, truthy: true }, (m) =>
+				j.when('due', { path: (v: RoutineFiring) => v.mode, truthy: true }, (m) => {
+					/** The memory write, sized: the entries the lines name are shown within its share of the window. */
+					const budgeted = m.task('contextBudget', ($) =>
+						C.contextBudget.v1({
+							sampling: slot.samplingOf('memory.due.memoryWrite'),
+							connection: slot.connectionOf('memory.due.memoryWrite'),
+							params: slot.params(),
+						}),
+					)
+					const read = budgeted.query(
+						'named',
+						($) =>
+							C.entriesNamed.v1({
+								scope: $.input.sessionScope,
+								messages: $.history.messages,
+								budget: $.contextBudget.available,
+								params: slot.params(),
+							}),
+						{ expose: { label: 'What is already kept', status: 'Taking notes' } },
+					)
+					w.params.push([on(read, 'named'), { entryTypes: [bareEntryTypeId(worldLoreEntryType)] }])
+					/** The brief is a literal handed to the script; its answer is read back as text. */
+					const shown = textPart(
+						scriptStep(read, w, 'briefShown', ENTRIES_NAMED_BRIEF_SCRIPT.seedKey, ($) => ({
+							brief: MEMORY_BRIEF,
+							entries: $.named.main,
+						}), 'What to look for, and what is kept', 'Taking notes'),
+						w,
+						'briefText',
+						($) => $.briefShown.main,
+						'brief',
+						'What to look for, and what is kept',
+					)
 					/**
 					 * *Remember things* — `memory.due.*`: one JSON call over the conversation,
 					 * then each note filed (`create-lore-entry@1`, world lore) — on Full as it
@@ -67,9 +100,9 @@ export const assistantMemorySpec = () => {
 					 * attached lorebook when the session may write it, else the session's own
 					 * notes, made on first use.
 					 */
-					modelCall(m, w, 'memory', {
+					return modelCall(shown, w, 'memory', {
 						prompt: ASSISTANT_PROMPT_KEYS.memory,
-						brief: () => MEMORY_BRIEF,
+						brief: ($) => $.briefText.text,
 						cast: ($) => $.cast.cast,
 						history: ($) => $.history.messages,
 						schema: ASSISTANT_MEMORY_SCHEMA,
@@ -92,6 +125,8 @@ export const assistantMemorySpec = () => {
 								entryType: worldLoreEntryType,
 								writeLabel: mode === 'full' ? 'File the note' : 'Hold the note for review',
 								review: mode === 'review' ? review : undefined,
+								matchByName: true,
+								shown: ($) => $.memory.due.named.ids,
 							})
 						}
 						return (
@@ -100,8 +135,8 @@ export const assistantMemorySpec = () => {
 								.when('full', { path: (v: RoutineFiring) => v.mode, equals: 'full' }, (b) => arm(b, 'full'))
 								.when('review', { path: (v: RoutineFiring) => v.mode, equals: 'review' }, (b) => arm(b, 'review'))
 						)
-					}),
-				),
+					})
+				}),
 			)
 			/** On Extraction (I12); its prompt row; every Review note behind the review gate. */
 			.defaults((p) =>

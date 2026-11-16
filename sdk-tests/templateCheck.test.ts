@@ -335,3 +335,166 @@ describe('helpers are the host’s input', () => {
 		)
 	})
 })
+
+describe('shape-mismatch: a typed value treated as a shape it is not', () => {
+	const DATE: import('@serene-pub/sdk').VarField = {
+		type: 'object',
+		fields: {
+			year: { type: 'object', fields: { number: { type: 'number' } } },
+			month: { type: 'object', optional: true, fields: { number: { type: 'number' } } },
+		},
+	}
+	const DELTA: import('@serene-pub/sdk').VarField = {
+		type: 'object',
+		fields: { sign: { type: 'number' }, year: { type: 'number' } },
+	}
+	const S: TemplateScope = {
+		anything: 'any',
+		names: ['a', 'b'],
+		scenario: { type: 'string' },
+		count: { type: 'number' },
+		flag: { type: 'boolean' },
+		currentDate: DATE,
+		profile: { type: 'object', fields: { name: { type: 'string' } } },
+		tags: { type: 'record', of: { type: 'string' } },
+		history: {
+			type: 'list',
+			of: {
+				type: 'object',
+				fields: {
+					date: { ...DATE, optional: true },
+					dateDelta: { ...DELTA, optional: true },
+					content: { type: 'string' },
+				},
+			},
+		},
+	}
+	const OPTS = {
+		helpers: ['formatDate', 'formatDateDelta', 'pad', 'jsonValue'],
+		liquid: { filters: ['formatDate', 'formatDateDelta', 'pad', 'jsonValue'] },
+	}
+	const shape = (engine: string, src: string, scope = S) =>
+		checkTemplateSource(engine, src, scope, OPTS).filter((f) => f.kind === 'shape-mismatch')
+
+	test('an object, list or record printed bare says what it writes and what to write instead', () => {
+		const [o] = shape(HBS, '{{{profile}}}')
+		assert.equal(o!.severity, 'warning')
+		assert.equal(
+			o!.message,
+			"'profile' is an object, so printing it writes [object Object]. Print one of its fields, loop over it, or pass it to a helper (formatDate for a date).",
+		)
+		assert.match(shape(HBS, '{{history}}')[0]!.message, /^'history' is a list/)
+		assert.match(shape(HBS, '{{tags}}')[0]!.message, /^'tags' is a record/)
+		assert.match(shape(LIQUID, '{{ profile }}')[0]!.message, /^'profile' is an object/)
+		assert.match(shape(LIQUID, '{{ history }}')[0]!.message, /^'history' is a list/)
+		assert.match(shape(LIQUID, '{{ tags }}')[0]!.message, /^'tags' is a record/)
+	})
+
+	test('a bare path to a text, number or boolean field is fine; so is a field reached through a path', () => {
+		for (const src of ['{{scenario}}', '{{count}}', '{{flag}}', '{{profile.name}}', '{{currentDate.year.number}}'])
+			assert.deepEqual(shape(HBS, src), [], src)
+		for (const src of ['{{ scenario }}', '{{ profile.name }}', '{{ history.size }}', '{{ history[0].content }}'])
+			assert.deepEqual(shape(LIQUID, src), [], src)
+	})
+
+	test('a value with a helper or a filter is not printed bare', () => {
+		assert.deepEqual(shape(HBS, '{{{jsonValue profile indent=0}}}'), [])
+		assert.deepEqual(shape(LIQUID, '{{ profile | jsonValue }}'), [])
+	})
+
+	test('each over a string, number, boolean or fixed-field object warns; lists and records do not', () => {
+		for (const x of ['scenario', 'count', 'flag', 'profile'])
+			assert.equal(shape(HBS, `{{#each ${x}}}-{{/each}}`)[0]?.path, x, x)
+		for (const x of ['scenario', 'count', 'flag', 'profile'])
+			assert.equal(shape(LIQUID, `{% for i in ${x} %}-{% endfor %}`)[0]?.path, x, x)
+		assert.deepEqual(shape(HBS, '{{#each history}}{{content}}{{/each}}{{#each tags}}{{this}}{{/each}}'), [])
+		assert.deepEqual(shape(LIQUID, '{% for h in history %}{{ h.content }}{% endfor %}{% for t in tags %}x{% endfor %}'), [])
+		assert.match(shape(HBS, '{{#each profile}}x{{/each}}')[0]!.message, /fixed fields/)
+	})
+
+	test("@key inside an each over a list warns once per use; over a record it does not", () => {
+		const f = shape(HBS, '{{#each history}}{{{jsonValue @key indent=0}}}:{{@key}}{{/each}}')
+		assert.equal(f.length, 2)
+		assert.equal(
+			f[0]!.message,
+			"A list's entries have positions, not keys, so '@key' is the position. A layout written for a keyed value reads like this; read the entry's own fields instead.",
+		)
+		assert.deepEqual(shape(HBS, '{{#each tags}}{{@key}}{{/each}}'), [])
+		assert.deepEqual(shape(HBS, '{{#each anything}}{{@key}}{{/each}}'), [])
+		assert.deepEqual(shape(HBS, '{{@key}}'), [])
+		// the else branch is not inside the loop
+		assert.deepEqual(shape(HBS, '{{#each history}}x{{else}}{{@key}}{{/each}}'), [])
+		// the nearest each decides
+		assert.deepEqual(shape(HBS, '{{#each history}}{{#each ../tags}}{{@key}}{{/each}}{{/each}}'), [])
+	})
+
+	test('the old keyed History layout is flagged; the shipped-style layouts are clean', () => {
+		const old = shape(
+			HBS,
+			'{{#each history}}{{{jsonValue @key indent=0}}}:{{{jsonValue this indent=0}}}{{/each}}',
+		)
+		assert.equal(old.length, 1)
+		assert.match(old[0]!.message, /'@key' is the position/)
+		for (const src of [
+			'{{#each history}}{{{formatDate date}}} {{{jsonValue content indent=0}}}{{/each}}',
+			'{{{pad currentDate.month.number 2}}}',
+			'{{{formatDate currentDate}}}',
+			'{{#each history}}{{{formatDateDelta dateDelta}}}{{/each}}',
+			'{{#each history}}{{{jsonValue content indent=0}}}{{/each}}',
+		])
+			assert.deepEqual(shape(HBS, src), [], src)
+		for (const src of [
+			'{% for h in history %}{{ h.date | formatDate }}{% endfor %}{{ currentDate | formatDate }}',
+			'{{ currentDate.month.number | pad: 2 }}',
+		])
+			assert.deepEqual(shape(LIQUID, src), [], src)
+	})
+
+	test('formatDate and formatDateDelta given the wrong field warn; the right one and unchecked ones do not', () => {
+		const wrong = shape(HBS, '{{{formatDate scenario}}}{{{formatDateDelta currentDate}}}')
+		assert.deepEqual(
+			wrong.map((f) => f.path),
+			['scenario', 'currentDate'],
+		)
+		assert.match(wrong[0]!.message, /^'scenario' is a string, not a date, so formatDate cannot format it\./)
+		assert.match(wrong[1]!.message, /not a date delta/)
+		assert.equal(shape(HBS, '{{#each history}}{{formatDate dateDelta}}{{/each}}').length, 1)
+		assert.equal(shape(HBS, '{{#each history}}{{formatDate content}}{{/each}}').length, 1)
+		// a subexpression is a call too
+		assert.equal(shape(HBS, '{{pad (formatDate profile) 2}}').length, 1)
+		assert.deepEqual(shape(HBS, '{{formatDate anything}}{{formatDate anything.x}}{{formatDate names}}'), [])
+		assert.deepEqual(shape(HBS, '{{formatDate (pad 1 2)}}'), [])
+		assert.equal(shape(LIQUID, '{{ scenario | formatDate }}')[0]?.path, 'scenario')
+		assert.equal(shape(LIQUID, '{% for h in history %}{{ h.dateDelta | formatDate }}{% endfor %}').length, 0)
+		assert.equal(shape(LIQUID, '{{ currentDate | formatDateDelta }}').length, 1)
+		assert.deepEqual(shape(LIQUID, '{{ anything | formatDate }}{{ anything.x | formatDate }}'), [])
+	})
+
+	test('a plugin-declared date shape is recognised structurally', () => {
+		const scope: TemplateScope = { when: DATE, gap: DELTA }
+		assert.deepEqual(shape(HBS, '{{formatDate when}}{{formatDateDelta gap}}', scope), [])
+		assert.equal(shape(HBS, '{{formatDate gap}}{{formatDateDelta when}}', scope).length, 2)
+	})
+
+	test('nothing fires for unchecked scopes', () => {
+		const scope: TemplateScope = { a: 'any', b: ['x', 'y'] }
+		for (const src of ['{{a}}', '{{b}}', '{{#each a}}{{@key}}{{/each}}', '{{formatDate a}}', '{{b.x}}'])
+			assert.deepEqual(shape(HBS, src, scope), [], src)
+		for (const src of ['{{ a }}', '{{ b }}', '{% for i in a %}{{ i }}{% endfor %}', '{{ a | formatDate }}'])
+			assert.deepEqual(shape(LIQUID, src, scope), [], src)
+	})
+
+	test('a Liquid loop variable or assign is never judged against the scope', () => {
+		assert.deepEqual(shape(LIQUID, '{% for history in names %}{{ history }}{% endfor %}', S), [])
+		assert.deepEqual(shape(LIQUID, '{% assign history = "x" %}{{ history }}', S), [])
+	})
+
+	test('it is a warning only: nothing here is an error, with or without untyped sources', () => {
+		const src = '{{profile}}{{#each count}}{{/each}}{{formatDate scenario}}{{#each history}}{{@key}}{{/each}}'
+		const all = checkTemplateSource(HBS, src, S, OPTS)
+		assert.ok(all.length >= 4)
+		assert.ok(all.every((f) => f.severity === 'warning'))
+		const untyped = checkTemplateSource(HBS, src, S, { ...OPTS, untyped: ['somebody'] })
+		assert.ok(untyped.every((f) => f.severity === 'warning'))
+	})
+})

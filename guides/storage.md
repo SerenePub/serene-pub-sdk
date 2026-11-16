@@ -46,37 +46,40 @@ turn ran: it is anchored to the turn's message.
 | **Branch** | copied, up to and including the fork | copied, as it stood at the fork | the book's, not copied | the own book is copied as it stood at the fork, its links included (a ruleset's ties are not), and an entry filed under a member of the lorebook keeps that member; the lorebook the session reads is shared, not copied | not copied | the person's |
 | **Next chapter** | not carried: the new session starts with *Chapter begins.* | only the fields marked `nextChapter: true`, of the new session's genre | the book's | the same lorebook (an own book that was the session's whole lorebook becomes a shared lorebook first); only the stats marked `nextChapter: true` are carried | not carried | the person's |
 | **Session deleted** | deleted | deleted | stays on the book; a value in the own book goes with it | the own book is deleted, unless a branch still reads it; what the session wrote to the lorebook it reads stays | stays: your plugin cleans up | stays |
-| **Reaches other sessions** | never | never | every session of the book, when the write lands on the book | a write that lands on the lorebook the session reads reaches every session reading it, at once; one in the own book reaches none (a session whose scenes end by themselves keeps a turn's new entries, places, history days and links there too, until they are applied), and a change to an existing entry stays in the own book until the owner applies it | your plugin's choice | every session of that person |
+| **Reaches other sessions** | never | never | every session of the book, when the write lands on the book | a write that lands on the lorebook the session reads reaches every session reading it, at once; one in the own book reaches none until it is applied, and neither does a change to an existing entry that waits there | your plugin's choice | every session of that person |
 | **Who sees it** | the people on its channel (on a channel with lanes, that lane's), and the model through a prompt | the field's `see` audience; your pipelines read all of it | the field's `see` audience, in every session of the book | the readers of the book; the own book, only the session's owner and guests | only your own handlers | that person's handlers and applet |
 
-**Where a lorebook write lands.** A turn's write to an entry, a link, a room or a
-`lorebook`-scope annex field lands on the lorebook the session reads only when the session's owner
-owns that book, the book's lorebook write mode is **Full**, and the session's scenes do not end by
-themselves. Otherwise (**Review changes**, **Off**, a book someone else owns, or a session whose
-scenes end by themselves) a new entry, room, history day or link lands in the session's own book.
-A session's scenes end by themselves when it runs the *Find where scenes begin* routine (not
-switched Off) and its scene mode is **Automatic**; the results of `create-lore-entry`,
-`update-lore-entry` and `link-lore-entries` then carry `route: "own-book"` and the own book's
-`lorebookId`, whatever the write mode. Such a session's notes reach the lorebook only by **Apply**:
-by itself when a scene closes (and when a waiting summary is saved, and at Close out) if the owner
-owns the lorebook and its write mode is **Full**, otherwise by the lorebook owner's press. For
-such a session a summary written with `sources` no longer moves the settle line; Apply does. A
-branch session riding its parent's line gets its own line at its first Apply, inside the Apply. Two kinds follow other
+**Where a lorebook write lands.** A turn's write to an entry, a link, a room, a history day or a
+`lorebook`-scope annex field lands on the lorebook the session reads when the session's owner owns
+that book and the book's lorebook write mode is **Full**, whether or not the session's scenes end
+by themselves; the results of `create-lore-entry`, `update-lore-entry` and `link-lore-entries`
+then carry `route: "book"`. Otherwise (**Review changes**, **Off**, or a book someone else owns) a
+new entry, room, history day or link lands in the session's own book (`route: "own-book"`, the own
+book's `lorebookId`), and reaches the lorebook only by **Apply**. A session's scenes end by
+themselves when it runs the *Find where scenes begin* routine (not switched Off) and its scene mode
+is **Automatic**: a write it makes with `sources` never moves the settle line; on the lorebook
+route the story settles one scene behind instead: when a scene closes, through the end of the
+scene before it. Two kinds follow other
 rules. A stat value about the world lands on the lorebook whenever the session's owner owns it,
 where **Review changes** holds it as a proposal and **Off** skips it; on a book someone else owns,
 it is kept in the own book. Scenes and summaries are refused under **Off**, even when the own book
 is the session's whole lorebook. A genre that keeps its lorebook as reference (`writes.lore` off)
 refuses entry and lorebook-annex writes.
 
-A turn's change to an **existing entry** of the lorebook the session reads is the exception to the
-first rule: whatever the write mode (**Full** too), it is kept in the own book as a *held
-amendment* (a row of `entry_amendments` with `base` set, naming the entry), and reaches the
-lorebook only when it is applied. Until then only that session (and a branch cut at or after the
-turn) reads it. A change to an entry of the own book, and a new entry, are written as above.
+A turn's change to an **existing entry** of the lorebook the session reads follows the first rule:
+on the lorebook route it is written into the entry, in place, and a swipe, a regenerate, Back or a
+delete of the turn takes it back. It is kept in the own book as a *held amendment* (a row of
+`entry_amendments` with `base` set, naming the entry), reaching the lorebook only when it is
+applied, on the own-book route, and on the lorebook route when the session reads at a story date
+(its moment), when the entry is on another line than the session's or its line is still to be
+forked (a branch), or when the session already holds a change on that entry. Until then only that
+session (and a branch cut at or after the turn) reads it. A change to an entry of the own book is
+made there.
 
 **The own-book route.** A session that reads a lorebook it may not write to (**Review changes** or
-**Off**, or a book someone else owns), or whose scenes end by themselves, writes into its own book and reads the two together, the own
-book first:
+**Off**, or a book someone else owns) writes into its own book and reads the two together, the own
+book first (on the lorebook route `create-lore-entry`'s `match` and `update-lore-entry`'s `entry`
+also look in the own book first, so a row that already waits there is changed there):
 
 - `create-lore-entry`'s `match` looks in the own book first, and only when it has no hit there in
   the lorebook's entries as the session reads them; a hit there is a held change to that entry, not
@@ -85,8 +88,8 @@ book first:
 - **A link may join the two books.** The row is stored in the own book, and each end may be an own
   book entry, an entry of the lorebook or a member of its cast (`link-lore-entries`, `links`). A link
   either book already holds is not written again (`written: false`); a ruleset's tie copies never
-  count. An id in neither book is refused. Under **Full** for a session whose scenes do not end by themselves, and for a session whose
-  lorebook is its own book alone, both ends still live in one book.
+  count. An id in neither book is refused. On the lorebook route, and for a session whose lorebook is its own book alone, both ends still
+  live in one book.
 - **History days are the own book's**: one per date, the date checked against the lorebook's
   calendar, never a held change to the lorebook's day.
 - The session reads its own book where it reads the lorebook: its names vocabulary (under **Full**
@@ -114,16 +117,20 @@ the lorebook changed since stays held as a conflict. Every Apply files one `lore
 (`origin: 'apply'`, a `cause` naming the press or the automatic cause), so the owner can take the
 whole Apply back while nothing stands on what it applied. Applying sets the line Back stops at,
 through the newest turn whose change it applied and never past a turn whose change is still held;
-taking an Apply back does not move that line back.
+taking an Apply back does not move that line back. On the lorebook route a scene's close (at the
+same moments) also sets that line through the end of the scene, whether or not anything was
+applied, never past a turn whose change is still held.
 
 The exceptions to the table:
 
 - **Back does five things to a lorebook write**, by how it was stored. In the own book it is
   always taken back, even when someone edited it since. On the lorebook the session reads, a field
   (an entry's, a tie's words, a member's state, a room or a way between rooms, a `lorebook`-scope
-  annex field) is taken back only while it still holds exactly what the turn wrote; otherwise it
-  stays, and the entry says it was written by a reply that was since replaced, with **Revert** and
-  **Keep** for the book's owner. A
+  annex field) is taken back only while it still holds exactly what the turn wrote, and an entry
+  the turn made only while nothing else stands on it (a link, an entry filed under it, an
+  amendment, another session's held change, annotation or values); otherwise it stays, and the
+  entry says it was written by a reply that was since replaced, with **Revert** and **Keep** for
+  the book's owner. A
   **stat value on the session owner's own lorebook** is the book's, and is not taken back. A cast
   member's story write (a new version of the member) is taken back. And a write that names its
   `sources`, like an applied summary, sets the line Back stops at: Back, a swipe and a regenerate
