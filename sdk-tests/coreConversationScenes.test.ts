@@ -584,3 +584,25 @@ test('🚧 a divider says why its scene began by itself and what keeps its cast 
 		await plain.unmount()
 	}
 })
+
+test("a guest's session page names scenes and dates as text: no control opens the notes", { timeout: 120_000 }, async () => {
+	const openers = (view: Awaited<ReturnType<typeof mount>>) =>
+		view.queryAll('button').filter((b) => /scene-title|day-mark|history-marker/.test(b.getAttribute('data-widget-part') ?? ''))
+	const owner = await mount(dossier({ sceneBoundaries: false }))
+	try {
+		assert.ok(openers(owner).length > 0, 'the owner keeps the buttons that open the notes')
+		assert.ok(owner.query('button[data-widget-part~="messages.scene-title"]'), "the owner's scene name opens the scene")
+	} finally {
+		await owner.unmount()
+	}
+	const guest = await mount(dossier({ sceneBoundaries: false, isOwner: false }))
+	try {
+		assert.deepEqual(openers(guest).map((b) => b.getAttribute('data-widget-part')), [], 'no button opens the notes')
+		const title = guest.query('[data-widget-part~="messages.scene-title"]')
+		assert.equal(title?.tagName, 'SPAN', 'the scene name stays, as text')
+		assert.match(title?.textContent ?? '', /The inn/)
+		assert.ok(guest.query('[data-widget-part~="messages.day-mark"]'), 'the day mark stays, as text')
+	} finally {
+		await guest.unmount()
+	}
+})

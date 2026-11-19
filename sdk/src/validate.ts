@@ -1387,29 +1387,6 @@ export function validate(doc: SpecDocument, options: ValidateOptions = {}): Find
 		}
 	}
 
-	// ── entry knowledge — the verdicts reach eligibility ──────────────────────
-	// `core:query/unknown-entries@1` leaves entries out only through the
-	// eligibility check's `exclusions`; a node whose `exclusions` reach none
-	// filters nothing.
-	for (const n of doc.nodes) {
-		if (n.definitionId !== 'core:query/unknown-entries' || n.definitionVersion !== 1) continue
-		const reaches = doc.edges.some(
-			(e) =>
-				e.from === n.key &&
-				e.fromPort === 'exclusions' &&
-				e.toPort.split('.')[0] === 'exclusions' &&
-				doc.nodes.some((t) => t.key === e.to && t.definitionId === 'core:task/eligibility'),
-		)
-		if (!reaches)
-			f.push({
-				law: 'entry knowledge 2026-11-15',
-				severity: 'warning',
-				nodeKey: n.key,
-				message: `'${n.key}' finds the entries the speaker does not know, but its exclusions reach no eligibility check, so nothing is left out`,
-				fix: `wire $.${n.key}.exclusions into the eligibility check's exclusions, beside the lore reads'`,
-			})
-	}
-
 	// ── T1 — a template fits where it is rendered (typed templates P5) ─────────
 	// Collisions and forbidden kinds in a template node's scope, a band with
 	// no variable, and — given the checker — every template source the

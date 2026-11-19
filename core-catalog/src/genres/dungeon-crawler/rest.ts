@@ -120,7 +120,9 @@ for (var i = 0; i < seats.length; i++) {
 // The session's story now, as the cast read carries it (2026-11-10): the
 // story clock moves by the night through \`advance-story-clock@1\`.
 var was = storyNowClock(own(own(v.cast).storyTime).now) || ${JSON.stringify(DUNGEON_CRAWLER_EPOCH)};
-var now = minutes > 0 ? addMinutes(was, minutes) || was : was;
+var start = storyStartClock(own(own(v.cast).storyTime).sessionStart) || was;
+var calendar = own(own(v.cast).storyTime).calendar || null;
+var now = minutes > 0 ? addMinutes(was, minutes, calendar) || was : was;
 var hadFates = JSON.stringify([progress.fates || null, progress.deathSaves || null]);
 keepFates(progress, seats, changes);
 // 🚧 Nobody is dying after a night's rest (★7): the death-save tallies go.
@@ -156,8 +158,8 @@ return {
 	clock: now !== was ? Math.round(minutes) : null,
 	// The round script's mirror of who is out, when the rest changed it.
 	progress: JSON.stringify([progress.fates || null, progress.deathSaves || null]) !== hadFates ? progress : null,
-	line: "The party rests" + (minutes > 0 ? " for " + restWords(minutes) : "") + "." + (healed.length ? " " + healed.join(", ") + (healed.length === 1 ? " recovers." : " recover.") : "") + (now !== was ? " It is now " + clockLabel(now) + "." : ""),
-	journal: "The party rests." + (now !== was ? " " + clockLabel(was) + " → " + clockLabel(now) + "." : "")
+	line: "The party rests" + (minutes > 0 ? " for " + restWords(minutes) : "") + "." + (healed.length ? " " + healed.join(", ") + (healed.length === 1 ? " recovers." : " recover.") : "") + (now !== was ? " It is now " + clockLabel(now, start, calendar) + "." : ""),
+	journal: "The party rests." + (now !== was ? " " + clockLabel(was, start, calendar) + " → " + clockLabel(now, start, calendar) + "." : "")
 };
 `,
 )

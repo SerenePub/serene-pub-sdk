@@ -16,13 +16,16 @@ export interface ComposerSettings {
 	 */
 	otherTabsComposer: ComposerSkin | "same"
 	showActions: boolean
+	/** 🚧 Draw Send and Stop; at the compact width they always show. */
+	showSend: boolean
 }
 
 /** The declared defaults (`CORE_WIDGETS`, the `composer` entry). */
 export const COMPOSER_DEFAULTS: ComposerSettings = {
 	composerSkin: "classic",
 	otherTabsComposer: "same",
-	showActions: true
+	showActions: true,
+	showSend: true
 }
 
 function pickEnum<T extends string>(raw: unknown, of: readonly T[], fallback: T): T {
@@ -50,6 +53,7 @@ export function readComposerSettings(
 			["same", "classic", "minimal", "writer", "quill"],
 			d.otherTabsComposer
 		),
-		showActions: typeof v.showActions === "boolean" ? v.showActions : d.showActions
+		showActions: typeof v.showActions === "boolean" ? v.showActions : d.showActions,
+		showSend: typeof v.showSend === "boolean" ? v.showSend : d.showSend
 	}
 }

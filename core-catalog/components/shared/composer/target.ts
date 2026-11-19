@@ -8,6 +8,7 @@
  * Those two fields are not yet in the SDK's `ConversationComposerV1`, so they
  * are read here, structurally, in ONE place; nothing else touches the shape.
  */
+import type { SessionDossierV1 } from "@serene-pub/sdk/component"
 
 export type TargetLineWidth = "column" | "full" | "comfortable"
 export type TargetPresentation = "rows" | "folio"
@@ -57,4 +58,22 @@ export function composerTargetOf(dossier: unknown): ComposerTargetFields {
 	const writingTo =
 		w && str(w.channel) ? { channel: w.channel, label: typeof w.label === "string" && w.label ? w.label : w.channel } : null
 	return { target, writingTo }
+}
+
+/**
+ * 🚧 Whether the Composer beside this Turn line draws Send (`dossier.composer.sendShown`,
+ * the host's answer from the layout). `undefined` when the host says nothing: read as shown.
+ */
+export function composerSendShownOf(dossier: SessionDossierV1 | null | undefined): boolean | undefined {
+	return dossier?.composer?.sendShown
+}
+
+/**
+ * 🚧 Whether Send is shown: the one rule the Composer and the Turn line both read.
+ * At the compact (phone) width Enter writes a new line and only the button sends,
+ * so Send shows whatever the setting says; otherwise the setting, absent read as
+ * shown. @experimental
+ */
+export function composerSendShown(setting: boolean | undefined, tier: string | undefined): boolean {
+	return tier === "compact" || setting !== false
 }

@@ -8,6 +8,8 @@ import assert from 'node:assert/strict'
 import {
 	resolveExposure,
 	exposureFindings,
+	templateExposureWarnings,
+	definitionFindings,
 	settingValueOf,
 	setting,
 	isSettingDecision,
@@ -142,11 +144,33 @@ describe('R1 · model plumbing is never exposed (ruled 10-12)', () => {
 					slots: {
 						params: {
 							kind: 'parameters',
-							schema: { template: { type: 'text', reach: 'owner' } },
+							schema: { sampling: { type: 'text', reach: 'owner' } },
 						},
 					},
 				}),
 			/model plumbing/,
+		)
+		// G7: a template exposure is ignored with a warning, never thrown; the declaration stays.
+		const kept = describeTaskDefinition({
+			id: 'test:task/lane1-template@1',
+			timeoutMs: 1000,
+			ports: { in: { a: S.json }, out: { main: S.json } },
+			slots: {
+				params: { kind: 'parameters', schema: { template: { type: 'text', reach: 'owner' } } },
+				look: { kind: 'template', schema: { anyName: { type: 'text', reach: 'owner' } } },
+			},
+		})
+		assert.equal((kept.slots as never as Record<string, { schema: { template: { reach: string } } }>).params!.schema.template.reach, 'owner')
+		assert.equal(definitionFindings('test:task/lane1-template@1').length, 2)
+		assert.match(definitionFindings('test:task/lane1-template@1')[0]!, /ignored/)
+		assert.equal(exposureFindings({ template: { type: 'text', reach: 'owner' } }).length, 0)
+		assert.equal(templateExposureWarnings({ template: { type: 'text', reach: 'owner' } }).length, 1)
+		assert.doesNotThrow(() =>
+			genre('lane1:genre/template-exposed', {
+				name: 'T',
+				family: 'x',
+				shape: { fields: { variables: { type: 'string', reach: 'owner' } } } as never,
+			}),
 		)
 		assert.doesNotThrow(() =>
 			describeTaskDefinition({

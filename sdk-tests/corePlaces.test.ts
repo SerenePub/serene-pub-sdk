@@ -158,7 +158,7 @@ describe('the declaration', () => {
 		assert.equal(decl.title, 'Places')
 		assert.equal(decl.icon, 'Map', "a place's glyph (NOMENCLATURE §22)")
 		assert.deepEqual(decl.scopes, ['lore', 'session:state'])
-		assert.deepEqual(decl.reads, ['settings'])
+		assert.deepEqual(decl.reads, ['settings', 'viewer'])
 		assert.deepEqual(decl.layout, { span: { ideal: 2 }, minInline: 260, minBlock: 120 })
 		assert.ok(
 			CORE_COMPONENTS.some(

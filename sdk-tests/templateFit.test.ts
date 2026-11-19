@@ -29,6 +29,7 @@ import {
 	templateLawFindings,
 	templateSeedFindings,
 	validate,
+	variableSeedFindings,
 	type DocNode,
 	type TemplateSeed,
 } from '@serene-pub/sdk'
@@ -125,7 +126,7 @@ describe('P5 · templateFit', () => {
 		)
 	})
 
-	test('a shape-mismatch is shown as a warning and never refuses, even when a host lists it', () => {
+	test('a context template is not a variable layout: no shape-mismatch, and no refusal', () => {
 		const doc = compile(riddleSpec())
 		const template = { engine: handlebars.id, source: `${GOOD}\n{{{budget}}}` }
 		for (const refuse of [undefined, ['shape-mismatch' as const, 'unknown-name' as const]]) {
@@ -134,9 +135,36 @@ describe('P5 · templateFit', () => {
 				...(refuse ? { refuse } : {}),
 			})
 			assert.equal(fit.refusals.length, 0)
-			const shapes = fit.warnings.filter((w) => w.kind === 'shape-mismatch')
-			assert.ok(shapes.some((w) => w.path === 'budget'))
-			assert.ok(shapes.every((w) => w.severity === 'warning'))
+			assert.deepEqual(
+				fit.warnings.filter((w) => w.kind === 'shape-mismatch'),
+				[],
+			)
+		}
+	})
+
+	test('a variable layout reports a shape-mismatch as a warning and never refuses', () => {
+		const seed: TemplateSeed = {
+			id: `${NS}:template/secret-layout@1`,
+			kind: 'variables',
+			variableId: varSecret.id,
+			engine: handlebars.id,
+			body: '{{{secretEntry}}}',
+			label: 'Secret layout',
+		}
+		for (const refuse of [undefined, ['shape-mismatch' as const, 'unknown-name' as const]]) {
+			const seen: Array<{ kind?: string; severity: string }> = []
+			const found = variableSeedFindings([seed], {
+				check: (engine, source, scope, options) => {
+					const result = checkTemplateSourceReport(engine, source, scope, options)
+					seen.push(...result.findings)
+					return result
+				},
+				...(refuse ? { refuse } : {}),
+			})
+			assert.deepEqual(found, [])
+			const shapes = seen.filter((f) => f.kind === 'shape-mismatch')
+			assert.ok(shapes.length > 0)
+			assert.ok(shapes.every((f) => f.severity === 'warning'))
 		}
 	})
 
@@ -254,6 +282,46 @@ describe('P5 · law T1 (validate)', () => {
 			const t1 = validate(doc, { templates: checking }).filter((f) => f.law === 'T1')
 			assert.deepEqual(t1, [], doc.id)
 			checked++
+		}
+		assert.ok(checked > 0)
+	})
+
+	test('every shipped core spec: no template reports a shape-mismatch where it renders', () => {
+		let checked = 0
+		for (const entry of CORE_SPECS) {
+			const doc = entry.build() as ReturnType<typeof entry.build> & {
+				presets?: ReadonlyArray<{
+					values: ReadonlyArray<{ nodeKey: string; slot: string; value: unknown }>
+				}>
+			}
+			for (const node of doc.nodes) {
+				const slots = (getDefinition(`${node.definitionId}@${node.definitionVersion}`)?.slots ??
+					{}) as Record<string, { kind: string }>
+				const names = Object.keys(slots).filter((k) => slots[k]!.kind === 'template')
+				if (!names.length) continue
+				const values: unknown[] = names.map((n) => node.config?.[n])
+				for (const p of doc.presets ?? [])
+					for (const v of p.values ?? [])
+						if (v.nodeKey === node.key && (names.includes(v.slot) || v.slot === 'template'))
+							values.push(v.value)
+				for (const value of values) {
+					const template = value as { engine?: unknown; source?: unknown } | undefined
+					if (typeof template?.engine !== 'string' || typeof template.source !== 'string')
+						continue
+					const fit = templateFit(
+						doc,
+						node.key,
+						{ engine: template.engine, source: template.source },
+						checking,
+					)
+					assert.deepEqual(
+						[...fit.refusals, ...fit.warnings].filter((f) => f.kind === 'shape-mismatch'),
+						[],
+						`${doc.id} ${node.key}`,
+					)
+					checked++
+				}
+			}
 		}
 		assert.ok(checked > 0)
 	})

@@ -429,6 +429,17 @@ export const CORE_WIDGETS: WidgetDecl[] = [
 				label: 'Show the Actions label',
 				default: true,
 			},
+			/**
+			 * 🚧 **Show the Send button** (owner 2026-11-15): off hides Send and Stop where Enter
+			 * sends; the turn line then carries the reply's Stop. At the compact width the
+			 * button always shows.
+			 */
+			showSend: {
+				type: 'boolean',
+				label: 'Show the Send button',
+				description: 'On a phone the button always shows.',
+				default: true,
+			},
 		},
 	},
 	/**
@@ -1423,7 +1434,7 @@ export const CORE_WIDGETS: WidgetDecl[] = [
 		layout: { span: { ideal: 2 }, minInline: 260, minBlock: 120 },
 		/** The grant `session-places` reads with, and the state who stands where is read from. */
 		scopes: ['lore', 'session:state'],
-		reads: ['settings'],
+		reads: ['settings', 'viewer'],
 		presets: [DEFAULT_PRESET],
 		settings: {
 			view: {

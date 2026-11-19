@@ -2366,6 +2366,94 @@ export const updateCastMember = pin(
 )
 
 /**
+ * 🚧 **Note who knows an entry** (kn-4b, 2026-11-16; owner 2026-11-15: "lets add SDK api for it as
+ * well, though we won't plug it in anywhere"): a step states that **one cast member came to know one
+ * lorebook entry** in play, or no longer does. It writes a **knowledge tie** of one of play's two
+ * kinds: `was_told` or `has_been_there`. No shipped genre or preset places it.
+ *
+ * `member` is `character:<cardId>`, `seated-member:<castMemberId>`, `player-seat:<seatId>` or a cast
+ * member id, of this session. `entry` is an entry id, a write result, or a name in the session's
+ * lorebook, resolved as `link-lore-entries@1`'s `to` is (a name nothing answers to, or two entries
+ * answer to, is refused). One member and one entry per write: to note many, place it inside an
+ * `each` clause (its `max` is mandatory).
+ *
+ * - **Play's kinds only.** It never writes the hand kinds `knows` / `kept_from`, and never ends or
+ *   changes a tie a person set. When an active hand tie (`knows` or `kept_from`) already exists for
+ *   the pair, nothing is written (`written: false`) and the receipt names it.
+ * - **Once.** A pair that already has a live tie of the same kind is not written again
+ *   (`written: false`).
+ * - **`end: true`** ends play's live ties for the pair (both kinds); a hand tie stays.
+ * - **Where it lands.** On a lorebook the session's owner owns, with the lore write mode on
+ *   **Full**: in the lorebook, on the session's line, dated at the session's story date. Otherwise
+ *   (Review changes, Off, a lorebook someone else owns, no lorebook): in the session's notes, as the
+ *   session's own tie, offered in Apply (a tie on an entry made in the notes goes with that entry).
+ *   Back and a swipe take it back with the reply that wrote it, until it is applied.
+ * - **Refused** for a genre whose lorebook is a reference (`writes.lore`), for a member or entry
+ *   outside the books the session reads, and without a session.
+ *
+ * ⚠ It does not set or clear an entry's **not common knowledge** mark: that is the lorebook owner's
+ * own choice, and no outlet writes it. ⚠ Not
+ * `link-lore-entries@1` (a link between two entries). It causes no event.
+ * @experimental
+ */
+export const noteEntryKnowledge = pin(
+	describeOutletDefinition({
+		id: 'core:outlet/note-entry-knowledge@1',
+		i18n: {
+			name: { en: 'Note who knows an entry' },
+			description: {
+				en: 'Notes that a cast member came to know a lorebook entry, by being told or by having been there, or that they no longer do.',
+			},
+		},
+		effects: 'write',
+		/** Which member, which entry and how they came to know it are the run's identity: nothing to retype. */
+		review: { fields: [] },
+		timeoutMs: 10000,
+		slots: {
+			params: {
+				kind: 'parameters',
+				schema: {
+					knowledgeKind: {
+						type: 'enum',
+						of: ['was_told', 'has_been_there'],
+						members: [
+							{ key: 'was_told', label: { en: 'Was told' } },
+							{ key: 'has_been_there', label: { en: 'Has been there' } },
+						],
+						default: 'was_told',
+						label: { en: 'How they came to know it' },
+						description: {
+							en: 'Was told: someone said it in front of them. Has been there: they were at the place.',
+						},
+					},
+					end: {
+						type: 'boolean',
+						default: false,
+						label: { en: 'No longer knows it' },
+						description: {
+							en: 'Ends what play noted for this member and entry instead of noting it. A tie the lorebook’s owner set stays.',
+						},
+					},
+				},
+			},
+		},
+		ports: {
+			in: {
+				/** The cast member: `character:<id>`, `seated-member:<id>`, `player-seat:<id>`, or a cast member id. */
+				member: S.json,
+				/** The entry: an id, a write result, or a name in the session's lorebook. */
+				entry: S.json,
+			},
+			out: {
+				main: S.writeResult,
+				/** The knowledge tie written, or the one that already stood. */
+				tieId: S.writeResult,
+			},
+		},
+	}),
+)
+
+/**
  * Make a lorebook: write one lorebook into the acting person's library.
  *
  * Takes `lorebook` — a lorebook document as Lorebooks › Import reads it (a

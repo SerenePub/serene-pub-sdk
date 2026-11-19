@@ -86,16 +86,32 @@ function keepFates(progress, seats, changes) {
 	for (var k in f) { progress.fates = f; return; }
 	if (progress.fates) progress.fates = f;
 }
+// The fixed month lengths: only the no-calendar fallback (a free-form book,
+// whose cast read delivers no calendar); a declared calendar's months win.
 var MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 function pad(n) { return n < 10 ? "0" + n : String(n); }
-function addMinutes(clock, minutes) {
+function hasMonths(cal) { return Array.isArray(own(cal).months) && own(cal).months.length > 0; }
+// Whether a year has the calendar's leap day — the SDK's \`isLeapYear\`.
+function leapIn(leap, year) {
+	if (!leap.every || year % leap.every !== 0) return false;
+	if (!leap.skipEvery || year % leap.skipEvery !== 0) return true;
+	return !!leap.keepEvery && year % leap.keepEvery === 0;
+}
+// A month's length in a year — the SDK's \`storyDaysInMonth\` (the leap day in
+// its month when the year has it); the fixed lengths when there is no calendar.
+function monthDays(year, mo, cal) {
+	if (!hasMonths(cal)) return MONTH_DAYS[(mo - 1) % 12];
+	return num(own(cal.months[mo - 1]).days, 0) + (own(cal.leap).month === mo && leapIn(own(cal.leap), year) ? 1 : 0);
+}
+function addMinutes(clock, minutes, calendar) {
 	var m = /^(-?\\d+)-(\\d+)-(\\d+)(?:[ T](\\d{1,2}):(\\d{2}))?$/.exec(text(clock));
 	if (!m || !(minutes > 0)) return text(clock) || null;
 	var y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
 	var t = (m[4] ? Number(m[4]) : 0) * 60 + (m[5] ? Number(m[5]) : 0) + Math.round(minutes);
 	d += Math.floor(t / 1440);
 	t = t % 1440;
-	while (d > MONTH_DAYS[(mo - 1) % 12]) { d -= MONTH_DAYS[(mo - 1) % 12]; mo++; if (mo > 12) { mo = 1; y++; } }
+	var yearMonths = hasMonths(calendar) ? calendar.months.length : 12;
+	while (d > monthDays(y, mo, calendar)) { d -= monthDays(y, mo, calendar); mo++; if (mo > yearMonths) { mo = 1; y++; } }
 	return y + "-" + pad(mo) + "-" + pad(d) + " " + pad(Math.floor(t / 60)) + ":" + pad(t % 60);
 }
 // The session's story now, as the cast read carries it (2026-11-10), as the
@@ -109,15 +125,49 @@ function storyNowClock(now) {
 	if (typeof n.hour === "number") out += " " + pad(n.hour) + ":" + pad(typeof n.minute === "number" ? n.minute : 0);
 	return out;
 }
-// The story clock as the table reads it: "Day N" counts from the story's
-// first day (\`DUNGEON_CRAWLER_EPOCH\` is day 1), and the time — "Day 3,
-// 16:30". The clock is the session's story clock (2026-11-10); said this way.
-function clockLabel(clock) {
+// The story clock as the table reads it: "Day N" counts from the crawl's
+// first day (the \`start\` clock is day 1; with none it is the clock being
+// labelled), and the time — "Day 3, 16:30". The clock is the session's story
+// clock (2026-11-10); said this way, never as a calendar date.
+function clockDays(clock, calendar) {
 	var m = /^(-?\\d+)-(\\d+)-(\\d+)(?:[ T](\\d{1,2}):(\\d{2}))?$/.exec(text(clock));
-	if (!m) return text(clock);
-	var y = Number(m[1]), mo = Number(m[2]), day = Number(m[3]) + (y - 1) * 365;
+	if (!m) return null;
+	var y = Number(m[1]), mo = Number(m[2]), day = Number(m[3]);
+	var cal = own(calendar);
+	if (Array.isArray(cal.months) && cal.months.length) return { day: calendarDay(y, mo, day, cal), m: m };
+	// No calendar: the crawl requires a timeline, so the cast read's calendar is
+	// null only for a free-form book (never because the timeline is off) — a
+	// plain 365-day year and the fixed month lengths.
+	day += (y - 1) * 365;
 	for (var i = 0; i < mo - 1; i++) day += MONTH_DAYS[i % 12];
-	return "Day " + day + (m[4] ? ", " + pad(Number(m[4])) + ":" + m[5] : "");
+	return { day: day, m: m };
+}
+// A day's ordinal through the book's calendar ({ months: [{ days }], leap? }) —
+// the script's port of the SDK's \`storyDayIndex\` arithmetic: whole years of
+// month days, the leap days before this year, the months before this one
+// (the leap day in its month when this year has it), then the day.
+function calendarDay(y, mo, day, cal) {
+	var leap = own(cal.leap);
+	var yearDays = 0;
+	for (var i = 0; i < cal.months.length; i++) yearDays += num(own(cal.months[i]).days, 0);
+	function fd(a, b) { return Math.floor(a / b); }
+	var yb = y - 1;
+	var total = yb * yearDays + (leap.every ? fd(yb, leap.every) - (leap.skipEvery ? fd(yb, leap.skipEvery) : 0) + (leap.keepEvery ? fd(yb, leap.keepEvery) : 0) : 0);
+	for (var k = 1; k < mo; k++) total += num(own(cal.months[k - 1]).days, 0) + (leap.month === k && leapIn(leap, y) ? 1 : 0);
+	return total + day - 1;
+}
+function clockLabel(clock, start, calendar) {
+	var c = clockDays(clock, calendar);
+	if (!c) return text(clock);
+	var s = clockDays(start, calendar);
+	var first = s ? s.day : c.day;
+	return "Day " + (c.day - first + 1) + (c.m[4] ? ", " + pad(Number(c.m[4])) + ":" + c.m[5] : "");
+}
+// The crawl's first day as the cast read carries it ({ year, month, day }),
+// as a clock line; empty when nothing is stamped yet.
+function storyStartClock(start) {
+	var n = own(start);
+	return typeof n.year === "number" ? storyNowClock({ year: n.year, month: n.month, day: n.day }) : "";
 }
 // The open leads, as hooks: a lead is a short hook the party could follow
 // ("Find the scepter's second fragment"), never what happened. Anything over

@@ -1775,6 +1775,13 @@ export interface WidgetRequests {
 	 */
 	'fire-turn': { params: { channel?: string }; result: void }
 	/**
+	 * 🚧 Core's conversation: **Stop** on a background run the turn line lists — the run
+	 * `id` names (an id from `SessionDossierV1.runsInProgress`). A refusal resolves quietly;
+	 * the list only offers Stop where the viewer may.
+	 * @experimental
+	 */
+	'stop-run': { params: { id: string }; result: void }
+	/**
 	 * 🚧 Core's conversation: **Back** — take the newest turn of the story out
 	 * of the history, onto the session's forward stack (RF fix 5, owner ruling
 	 * 2026-10-23). The session's owner; the host's refusal (nothing to go back
@@ -2900,6 +2907,7 @@ export const WIDGET_REQUEST_ASKERS: { readonly [K in WidgetRequestKind]: WidgetR
 	// 🚧 A guest's seat, opened by name (Lair rewrite D5) — core's composer only.
 	'take-seat': 'core',
 	'fire-turn': 'core',
+	'stop-run': 'core',
 	// 🚧 Back · Forward (RF fix 5): the session's history — core's conversation only.
 	'rewind-turn': 'core',
 	'forward-turn': 'core',
@@ -3035,6 +3043,7 @@ export const WIDGET_REQUEST_APIS = Object.freeze({
 	'add-persona': 'session',
 	'take-seat': 'session',
 	'fire-turn': 'session',
+	'stop-run': 'session',
 	'rewind-turn': 'session',
 	'forward-turn': 'session',
 	'decide-proposal': 'session',

@@ -48,7 +48,8 @@ import {
  * moves on a few minutes each round (the round tick, the session's round
  * worth) and nothing else changes unless the person changes it, and a story
  * may start with nobody in it. 🚧 It starts a session on its own notes
- * undated (`defaults.timeline: false`).
+ * undated (`defaults.timeline: false`): since 2026-11-16 that is every
+ * preset's default unless its genre requires a timeline, and stays explicit here.
  * Story's defaults with the five routines dropped (the reckoning, the sweep, the pictures, the scenes routine and the scene summaries routine), the reply not reading the scene (it adds to the
  * prompt; *Read the lorebook* stays on — it costs no call, and a migrated
  * session read its lorebook into every reply), and — with no reckoning to

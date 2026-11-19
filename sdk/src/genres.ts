@@ -233,10 +233,10 @@ export interface GenreDecl {
 	readonly handbook?: readonly { readonly title: string; readonly body: string }[]
 	/** 🚧 Who may sit here (ruled 2026-10-19): `'solo'` — never a group session: the form hides the group switch and the host refuses `isGroup`, invites, guest claims and lanes (the Guide: one person's questions about the app). `'group'` (default) — as the shape allows. */
 	readonly members?: 'solo' | 'group'
-	/** 🚧 Which time this genre keeps — a story clock (`'story'`: Story, the Lair, the Dungeon Crawler), real time (`'real'`: the Guide, Chat) or neither (`'none'`). `rulesetFit` weighs a ruleset's functions' `countsTime` against it; left out, fit does not weigh time. */
+	/** 🚧 Which time this genre keeps — a story clock (`'story'`: Story, the Lair, the Dungeon Crawler), real time (`'real'`: the Guide, Chat) or neither (`'none'`). `rulesetFit` weighs a ruleset's functions' `countsTime` against it; left out, fit does not weigh time. It no longer picks a new session's notes' timeline (since 2026-11-16 the default is none; see `timeline`). */
 	readonly keepsTime?: 'story' | 'real' | 'none'
 	/**
-	 * 🚧 This genre's **timeline mandate**: it requires its sessions' new lorebooks to start with a timeline, so no preset may declare `defaults.timeline: false`. Only `'required'` exists (the vocabulary `uses.dice` has): the default is derived from `keepsTime` — `'story'` starts a new lorebook with a timeline; `'real'`, `'none'` or left out starts none. Needs `keepsTime: 'story'`. Not a lock on a session — a session on an undated lorebook still plays ("genres expect, never lock") — and not `keepsTime`. Absent when unstated.
+	 * 🚧 This genre's **timeline mandate**: it requires its sessions' new lorebooks to start with a timeline, so no preset may declare `defaults.timeline: false`. Only `'required'` exists (the vocabulary `uses.dice` has). Without it a new session's own notes start with no timeline (owner 2026-11-16: "If the genre/preset supports undated, use undated by default", Story included), whatever `keepsTime` says; a preset's `defaults.timeline` boolean may start one. Needs `keepsTime: 'story'`. Not a lock on a session — a session on an undated lorebook still plays ("genres expect, never lock") — and not `keepsTime`. Absent when unstated.
 	 */
 	readonly timeline?: 'required'
 	/**
@@ -457,7 +457,7 @@ export interface GenreProps {
 	members?: 'solo' | 'group'
 	/** 🚧 Which time the genre keeps — see `GenreDecl.keepsTime`. */
 	keepsTime?: 'story' | 'real' | 'none'
-	/** 🚧 The genre requires new lorebooks to start with a timeline — see `GenreDecl.timeline`. */
+	/** 🚧 The genre requires new sessions' own notes to start with a timeline (the timeline mandate); without it they start none — see `GenreDecl.timeline`. */
 	timeline?: 'required'
 	/** 🚧 What the genre uses of a ruleset — see `GenreDecl.uses`. */
 	uses?: GenreUses

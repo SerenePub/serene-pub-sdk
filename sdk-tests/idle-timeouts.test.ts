@@ -62,7 +62,7 @@ const docFor = (which: { id: string }) =>
 const go = async (
 	which: { id: string },
 	hook: (input: unknown, ctx: any) => Promise<unknown>,
-	opts: { host?: HostServices; timeoutCeilingMs?: number } = {},
+	opts: { host?: HostServices; timeoutCeilingMs?: number; stepTimeLimitsOff?: boolean } = {},
 ) =>
 	(await run(docFor(which), {
 		world,
@@ -194,4 +194,54 @@ test('the handler’s ctx.signal is the same signal the host is handed', async (
 		{ host },
 	)
 	assert.equal(ctxSignal, hostSignal)
+})
+
+test('stepTimeLimitsOff: a wall node past its limit ends ok, with no limit recorded', async () => {
+	const r = await go(
+		wall,
+		async () => {
+			await sleep(200)
+			return ok({ main: 'late' })
+		},
+		{ stepTimeLimitsOff: true },
+	)
+	assert.equal(r.outcome, 'ok')
+	assert.equal(gen(r).timedOut, undefined)
+	assert.equal(gen(r).timeoutMsApplied, undefined)
+})
+
+test("stepTimeLimitsOff: the pub's ceiling is off too — a pulsing idle node outlives it", async () => {
+	const r = await go(idle, steady(10, 240), { stepTimeLimitsOff: true, timeoutCeilingMs: 80 })
+	assert.equal(r.outcome, 'ok')
+	assert.equal(gen(r).timedOut, undefined)
+})
+
+test('stepTimeLimitsOff: a stuck request still ends when the host stops the run', async () => {
+	// The host's stop, as core's is: one controller per run, which every request
+	// it performs listens to; `cancelSignal` reports it between nodes.
+	const stop = new AbortController()
+	const host: HostServices = {
+		call: () =>
+			new Promise((_, reject) =>
+				stop.signal.addEventListener('abort', () => reject(new Error('stopped'))),
+			),
+	}
+	setTimeout(() => stop.abort(), 50)
+	const started = Date.now()
+	const r = (await run(docFor(wall), {
+		world,
+		input: { text: 'hi' },
+		seed: 'clock',
+		triggerSource: 'ui',
+		host,
+		stepTimeLimitsOff: true,
+		cancelSignal: () => (stop.signal.aborted ? { by: 'user:1', reason: 'Stop' } : undefined),
+		bindings: {
+			'core:inlet/user-message@1': async (i: any) => ok(i),
+			[wall.id]: (async (_: unknown, ctx: any) => ok({ main: await ctx.call({}) })) as any,
+		},
+	} as any)) as any
+	assert.equal(r.outcome, 'cancelled')
+	assert.equal(gen(r).timedOut, undefined)
+	assert.ok(Date.now() - started < 1000, 'ended by the stop, not by a clock')
 })

@@ -227,6 +227,9 @@
 	]
 
 	// ── the entries and scenes ───────────────────────────────────────────────
+	/** The session's notes are the owner's: a guest reads the Chronicle and opens none of it. */
+	const canOpen = $derived(widget?.current?.viewer?.v1?.isGuest !== true)
+
 	function openEntry(entryId?: number) {
 		const lorebookId = answer?.lorebookId ?? undefined
 		void press("open", "open-lore", {
@@ -263,29 +266,45 @@
 	}
 </script>
 
+{#snippet sceneOpenBody(s: ChronicleSceneView)}
+	<span data-widget-part="chronicle.scene-swatch" data-swatch={s.swatch}></span>
+	<span data-widget-part="chronicle.scene-name">{s.name}</span>
+	<span data-widget-part="chronicle.scene-span">{s.span}</span>
+	<span
+		data-widget-part="chronicle.scene-status"
+		data-status={s.status}
+		role="img"
+		aria-label={s.statusLabel}
+		title={s.statusLabel}
+	></span>
+{/snippet}
+
+{#snippet earlierBody(e: (typeof view.earlier)[number])}
+	<span data-widget-part="chronicle.entry-date">{e.date}</span>
+	<span data-widget-part="chronicle.entry-line" data-blank={e.blank ? "" : undefined}>
+		{e.firstLine}
+	</span>
+	<span data-widget-part="chronicle.entry-scenes">{e.scenes}</span>
+{/snippet}
+
 {#snippet sceneRow(s: ChronicleSceneView)}
 	<li
 		data-widget-part="chronicle.scene row"
 		data-scene-id={s.id}
 		data-open={s.open ? "" : undefined}
 	>
-		<button
-			type="button"
-			data-widget-part="chronicle.scene-open"
-			title={t("Open in lorebook")}
-			onclick={() => openScene(s.id)}
-		>
-			<span data-widget-part="chronicle.scene-swatch" data-swatch={s.swatch}></span>
-			<span data-widget-part="chronicle.scene-name">{s.name}</span>
-			<span data-widget-part="chronicle.scene-span">{s.span}</span>
-			<span
-				data-widget-part="chronicle.scene-status"
-				data-status={s.status}
-				role="img"
-				aria-label={s.statusLabel}
-				title={s.statusLabel}
-			></span>
-		</button>
+		{#if canOpen}
+			<button
+				type="button"
+				data-widget-part="chronicle.scene-open"
+				title={t("Open in lorebook")}
+				onclick={() => openScene(s.id)}
+			>
+				{@render sceneOpenBody(s)}
+			</button>
+		{:else}
+			<span data-widget-part="chronicle.scene-open">{@render sceneOpenBody(s)}</span>
+		{/if}
 		{#if s.canSummarize}
 			<button
 				type="button"
@@ -494,14 +513,16 @@
 					</div>
 				{/if}
 				<div data-widget-part="chronicle.toolbar toolbar">
-					<button
-						type="button"
-						data-widget-part="chronicle.open"
-						onclick={() => openEntry(view.now?.id)}
-					>
-						<sp-icon name="external-link" size="14"></sp-icon>
-						{t("Open in lorebook")}
-					</button>
+					{#if canOpen}
+						<button
+							type="button"
+							data-widget-part="chronicle.open"
+							onclick={() => openEntry(view.now?.id)}
+						>
+							<sp-icon name="external-link" size="14"></sp-icon>
+							{t("Open in lorebook")}
+						</button>
+					{/if}
 					{#if view.canWrite && view.now}
 						<button
 							type="button"
@@ -527,9 +548,9 @@
 							{/each}
 						</ul>
 					{/if}
-					{#if timeless || view.canSummarize || view.extend || view.summarizeAll}
+					{#if (timeless && canOpen) || view.canSummarize || view.extend || view.summarizeAll}
 						<div data-widget-part="chronicle.scene-actions toolbar">
-							{#if timeless}
+							{#if timeless && canOpen}
 								<button type="button" data-widget-part="chronicle.open" onclick={openScenes}>
 									<sp-icon name="external-link" size="14"></sp-icon>
 									{t("Open in lorebook")}
@@ -612,18 +633,18 @@
 						<ul data-widget-part="chronicle.earlier-list list">
 							{#each view.earlier as e (e.id)}
 								<li data-widget-part="chronicle.earlier-row row" data-entry-id={e.id}>
-									<button
-										type="button"
-										data-widget-part="chronicle.earlier-entry"
-										title={t("Open in lorebook")}
-										onclick={() => openEntry(e.id)}
-									>
-										<span data-widget-part="chronicle.entry-date">{e.date}</span>
-										<span data-widget-part="chronicle.entry-line" data-blank={e.blank ? "" : undefined}>
-											{e.firstLine}
-										</span>
-										<span data-widget-part="chronicle.entry-scenes">{e.scenes}</span>
-									</button>
+									{#if canOpen}
+										<button
+											type="button"
+											data-widget-part="chronicle.earlier-entry"
+											title={t("Open in lorebook")}
+											onclick={() => openEntry(e.id)}
+										>
+											{@render earlierBody(e)}
+										</button>
+									{:else}
+										<span data-widget-part="chronicle.earlier-entry">{@render earlierBody(e)}</span>
+									{/if}
 								</li>
 							{/each}
 						</ul>

@@ -553,7 +553,7 @@ export const storyGenre = genre(STORY_GENRE_ID, {
 		en: [
 			"Tell a story with the model: roleplay with your characters, run an adventure, or just write together.",
 			"Who's in the room: your characters and personas, in any mix. None are required: the model can tell the story on its own.",
-			"Who drives: you do. On Living the world keeps itself: after each round it notes what changed — health, time, conditions — and every few turns it files what happened in your lorebook.",
+			"Who drives: you do. On Living the world keeps itself: after each round it notes what changed — health, conditions and, when the lorebook keeps it, story time — and every few turns it files what happened in your lorebook.",
 			"What it costs: one model call a turn on Minimal; two on Living and Rule Based (the reply, then a short look at what changed), plus a summary every few turns.",
 			"Required: nothing. Optional: a lorebook for the world, and rules that keep numbers if you want them.",
 			"Pick Chat to talk to the model as itself, the Lair to run the game yourself, or the Dungeon Crawler to let the AI run it.",

@@ -102,6 +102,8 @@
 	// is never drawn here, not even hidden.
 	const messages = $derived(conv.rows)
 	const sceneList = $derived(conv.dossier?.scenes ?? [])
+	/** The session's notes are the owner's: a guest's dates and scene names are text, not links into them. */
+	const isOwner = $derived(!!conv.dossier?.isOwner)
 	const loadingOlderMessages = $derived(!!conv.dossier?.loadingOlder)
 	const loaded = $derived(!!conv.dossier)
 	/**
@@ -524,7 +526,7 @@
 		<!-- History-entry marker: the date this stretch of the story is set
 		     on, once before the entry's first scene message. -->
 		<li data-widget-part="messages.log-item" role="presentation" hidden={!onThisChannel}>
-			{#if entry.scene.historyEntryId}
+			{#if entry.scene.historyEntryId && isOwner}
 				<button
 					data-widget-part="messages.history-marker"
 					onclick={() =>
@@ -582,7 +584,7 @@
 {#snippet dayMarkItem(msg: MessageV1, label: string)}
 	{@const filed = dayMarkEntry(msg.id)}
 	<li data-widget-part="messages.log-item" role="presentation">
-		{#if filed}
+		{#if filed && isOwner}
 			<button
 				data-widget-part="messages.history-marker messages.day-mark"
 				onclick={() =>
@@ -806,19 +808,26 @@
 						{#if entry?.isLastOfEntry && entry.historyEntry?.isCompleted && entry.historyEntry.nextEntry}
 							{@const next = entry.historyEntry.nextEntry}
 							<li data-widget-part="messages.log-item" role="presentation" hidden={!onThisChannel}>
-								<button
-									data-widget-part="messages.history-marker"
-									onclick={() =>
-										openLore({
-											scope: "history",
-											entryId: next.id,
-											lorebookId: entry.scene.lorebookId
-										})}
-									title="Open next history entry in lorebook"
-								>
-									<sp-icon name="calendar" size="12"></sp-icon>
-									Next: {formatEntryDate(next)}
-								</button>
+								{#if isOwner}
+									<button
+										data-widget-part="messages.history-marker"
+										onclick={() =>
+											openLore({
+												scope: "history",
+												entryId: next.id,
+												lorebookId: entry.scene.lorebookId
+											})}
+										title="Open next history entry in lorebook"
+									>
+										<sp-icon name="calendar" size="12"></sp-icon>
+										Next: {formatEntryDate(next)}
+									</button>
+								{:else}
+									<span data-widget-part="messages.history-marker">
+										<sp-icon name="calendar" size="12"></sp-icon>
+										Next: {formatEntryDate(next)}
+									</span>
+								{/if}
 							</li>
 						{/if}
 					{/each}

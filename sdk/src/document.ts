@@ -65,7 +65,7 @@ export interface DocNode {
 		status?: I18n
 		label?: I18n
 		purpose?: I18n
-		/** 🚧 R54: the session's owner chooses this step's prompt, among those not hidden. */
+		/** ⏳ Transitional (R6): the host offers the owner every model call's prompt choice, whatever this says; kept so existing specs build, its only value is `'owner'`. */
 		promptReach?: 'owner'
 	}
 	/**

@@ -639,6 +639,19 @@ export interface RunOptions {
 	 */
 	timeoutCeilingMs?: number
 	/**
+	 * 🚧 Apply no step time limit for this run: neither a definition's `timeoutMs`
+	 * nor `timeoutCeilingMs`. A pub's diagnostic switch (an administrator finding
+	 * out whether a time limit is what stops a step); a stuck step then waits until
+	 * the host stops the run. The executor does not abort a node in flight on
+	 * `cancelSignal` (it is checked between nodes), so the host's stop must reach
+	 * the requests the node waits on — core's does: every request it performs
+	 * listens to the run's own signal. Limits a host enforces inside its own
+	 * calls (a sandbox's deadline, a connection's idle watchdog) are the host's and
+	 * are not touched. Read once, at the run's start.
+	 * @experimental
+	 */
+	stepTimeLimitsOff?: boolean
+	/**
 	 * Force every clause sequential, as an admin may.
 	 * @ruling 01 §4
 	 */
@@ -1009,6 +1022,7 @@ export async function run(doc: SpecDocument, opts: RunOptions): Promise<Receipt>
 	const seed = opts.seed ?? 'seed:0'
 	const rng = seededRandom(seed)
 	const now = opts.now ?? (() => Date.now())
+	const limitsOff = opts.stepTimeLimitsOff === true
 	// Clauses are addressed alongside nodes so a clause can carry a setting of
 	// its own — its execution mode. Keys cannot collide: a clause id qualifies
 	// the nodes inside it (`drafting` contains `drafting.item.draft`), so the
@@ -1881,7 +1895,8 @@ export async function run(doc: SpecDocument, opts: RunOptions): Promise<Receipt>
 		// the run is worth recording in full whatever happens next.
 		if (d.effects && d.effects !== 'none') effectfulNodeRan = true
 
-		const timeoutMs = Math.min(d.timeoutMs ?? Infinity, opts.timeoutCeilingMs ?? Infinity)
+		const ceilingMs = limitsOff ? Infinity : (opts.timeoutCeilingMs ?? Infinity)
+		const timeoutMs = limitsOff ? Infinity : Math.min(d.timeoutMs ?? Infinity, ceilingMs)
 		nr.timeoutMsApplied = Number.isFinite(timeoutMs) ? timeoutMs : undefined
 
 		const controller = new AbortController()
@@ -1891,7 +1906,7 @@ export async function run(doc: SpecDocument, opts: RunOptions): Promise<Receipt>
 			{
 				ms: timeoutMs,
 				kind: d.timeoutKind ?? 'wall',
-				ceilingMs: opts.timeoutCeilingMs ?? Infinity,
+				ceilingMs,
 			},
 			controller,
 		)

@@ -62,7 +62,12 @@ export interface StoryDatePart {
  * @experimental
  */
 export interface StoryDateValue {
-	/** `name`: the era-spelled year (`Year 412 AR`), only under a declared calendar. */
+	/**
+	 * `name`: the era-spelled year (`Year 412 AR`), only under a declared calendar.
+	 * For a date that calendar cannot place it is the fallback spelling `Year 412`
+	 * and the month and day carry no name: the date prints as `formatStoryTime`'s
+	 * free-form text.
+	 */
 	year: StoryDatePart
 	/** `name`: the month's name. */
 	month: StoryDatePart | null
@@ -265,13 +270,20 @@ export interface StoryEra {
 }
 
 /**
- * One extra day in one month, every `every` years (a year divisible by it).
+ * One extra day in one month, every `every` years (a year divisible by it) —
+ * except every `skipEvery` years, except every `keepEvery` years. The real
+ * (Gregorian) rule is `{ every: 4, month: 2, skipEvery: 100, keepEvery: 400 }`;
+ * a rule with neither is every `every` years, as ever.
  * @experimental
  */
 export interface StoryLeapRule {
 	every: number
 	/** 1-based. */
 	month: number
+	/** 🚧 A whole multiple of `every`: years divisible by it are not leap years … */
+	skipEvery?: number
+	/** 🚧 … unless also divisible by this, a whole multiple of `skipEvery` (needs it). */
+	keepEvery?: number
 }
 
 /**
@@ -352,6 +364,14 @@ export function storyCalendarProblems(calendar: unknown, opts?: { declaration?: 
 		if (!isInt(c.leap.every) || c.leap.every < 1) out.push('A leap rule needs a whole number of years, 1 or more.')
 		if (!isInt(c.leap.month) || c.leap.month < 1 || c.leap.month > months)
 			out.push('A leap rule must name one of the months.')
+		const { every, skipEvery, keepEvery } = c.leap
+		if (skipEvery !== undefined && (!isInt(skipEvery) || skipEvery < 1 || (isInt(every) && every >= 1 && skipEvery % every !== 0)))
+			out.push('A leap rule’s skipped years must be a whole number, a multiple of its leap years.')
+		if (keepEvery !== undefined) {
+			if (skipEvery === undefined) out.push('A leap rule can keep years only when it skips some.')
+			else if (!isInt(keepEvery) || keepEvery < 1 || (isInt(skipEvery) && skipEvery >= 1 && keepEvery % skipEvery !== 0))
+				out.push('A leap rule’s kept years must be a whole number, a multiple of its skipped years.')
+		}
 	}
 	if (c.eras !== undefined) {
 		if (!Array.isArray(c.eras)) out.push('Eras must be a list.')
@@ -414,7 +434,13 @@ export function parseStoryCalendar(value: unknown): StoryCalendar | null {
 	if (c.weekdays !== undefined) out.weekdays = c.weekdays.map((w) => w.trim())
 	if (c.firstWeekday !== undefined) out.firstWeekday = c.firstWeekday
 	if (c.yearLabel !== undefined) out.yearLabel = c.yearLabel
-	if (c.leap != null) out.leap = { every: c.leap.every, month: c.leap.month }
+	if (c.leap != null)
+		out.leap = {
+			every: c.leap.every,
+			month: c.leap.month,
+			...(c.leap.skipEvery !== undefined ? { skipEvery: c.leap.skipEvery } : {}),
+			...(c.leap.keepEvery !== undefined ? { keepEvery: c.leap.keepEvery } : {}),
+		}
 	if (c.eras !== undefined)
 		out.eras = c.eras.map((e) => ({ name: e.name.trim(), start: e.start, ...(e.backwards ? { backwards: true } : {}) }))
 	if (c.periods !== undefined) out.periods = c.periods.map((p) => ({ id: p.id.trim(), label: p.label, from: p.from }))
@@ -423,8 +449,20 @@ export function parseStoryCalendar(value: unknown): StoryCalendar | null {
 	return out
 }
 
-const isLeapYear = (year: number, calendar: StoryCalendar) =>
-	!!calendar.leap && mod(year, calendar.leap.every) === 0
+const isLeapYear = (year: number, calendar: StoryCalendar) => {
+	const leap = calendar.leap
+	if (!leap || mod(year, leap.every) !== 0) return false
+	if (!leap.skipEvery || mod(year, leap.skipEvery) !== 0) return true
+	return !!leap.keepEvery && mod(year, leap.keepEvery) === 0
+}
+
+/** Leap days in the years before `year + 1` (years `…, year - 1, year`), counted from year 0. */
+const leapDaysThrough = (year: number, leap: StoryLeapRule | null | undefined) =>
+	leap
+		? floorDiv(year, leap.every) -
+			(leap.skipEvery ? floorDiv(year, leap.skipEvery) : 0) +
+			(leap.keepEvery ? floorDiv(year, leap.keepEvery) : 0)
+		: 0
 
 /**
  * How many days a month has in a given year — its length, plus the leap day
@@ -485,7 +523,7 @@ export function storyDayIndex(time: StoryTime, calendar: StoryCalendar): number 
 	if (!has(time.month) || !has(time.day) || storyTimeProblem(time, calendar)) return null
 	const yearDays = calendar.months.reduce((n, m) => n + m.days, 0)
 	const y = time.year - 1
-	let days = y * yearDays + (calendar.leap ? floorDiv(y, calendar.leap.every) : 0)
+	let days = y * yearDays + leapDaysThrough(y, calendar.leap)
 	for (let m = 1; m < time.month; m++) days += storyDaysInMonth(time.year, m, calendar)
 	return days + time.day - 1
 }
@@ -559,7 +597,10 @@ export function nextStoryTime(
  */
 export function storyTimeOfDayIndex(index: number, calendar: StoryCalendar): { year: number; month: number; day: number } {
 	const yearDays = calendar.months.reduce((n, m) => n + m.days, 0)
-	const average = yearDays + (calendar.leap ? 1 / calendar.leap.every : 0)
+	const leap = calendar.leap
+	const average =
+		yearDays +
+		(leap ? 1 / leap.every - (leap.skipEvery ? 1 / leap.skipEvery : 0) + (leap.keepEvery ? 1 / leap.keepEvery : 0) : 0)
 	const startOf = (year: number) => storyDayIndex({ year, month: 1, day: 1 }, calendar)!
 	// An estimate by the average year, then corrected: at most a step or two.
 	let year = Math.floor(index / average) + 1
@@ -716,6 +757,30 @@ export const STORY_CALENDAR_PRESETS: ReadonlyArray<{ id: string; name: string; c
 			firstWeekday: 0,
 			yearLabel: 'Year',
 			leap: { every: 4, month: 2 },
+		},
+	},
+	{
+		id: 'real-calendar',
+		name: 'The real calendar',
+		calendar: {
+			months: [
+				{ name: 'January', days: 31 },
+				{ name: 'February', days: 28 },
+				{ name: 'March', days: 31 },
+				{ name: 'April', days: 30 },
+				{ name: 'May', days: 31 },
+				{ name: 'June', days: 30 },
+				{ name: 'July', days: 31 },
+				{ name: 'August', days: 31 },
+				{ name: 'September', days: 30 },
+				{ name: 'October', days: 31 },
+				{ name: 'November', days: 30 },
+				{ name: 'December', days: 31 },
+			],
+			weekdays: WEEK,
+			firstWeekday: 0,
+			yearLabel: '',
+			leap: { every: 4, month: 2, skipEvery: 100, keepEvery: 400 },
 		},
 	},
 	{

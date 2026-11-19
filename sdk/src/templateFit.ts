@@ -503,7 +503,10 @@ export function variableSeedFindings(
 			})
 			continue
 		}
-		const result = checking.check(seed.engine, seed.body, decl.scope, checking.options)
+		const result = checking.check(seed.engine, seed.body, decl.scope, {
+			...checking.options,
+			variableLayout: true,
+		})
 		const refuse = new Set(checking.refuse ?? SCOPE_FINDING_KINDS)
 		// Names and paths the scope does not supply — never a parse finding:
 		// the packager does not know the instance's helpers, filters and block

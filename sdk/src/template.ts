@@ -311,7 +311,8 @@ export interface TemplateFinding {
  *   key's variable does not offer.
  * - 🚧 `shape-mismatch` — a template that treats a typed value as a shape it
  *   is not (an object printed bare, `each` over a non-list, `@key` over a
- *   list, `formatDate` of a non-date). Always a warning, never refused.
+ *   list, `formatDate` of a non-date) in a variable layout. Always a warning,
+ *   never refused.
  * @experimental
  */
 export type TemplateFindingKind =
@@ -359,6 +360,14 @@ export interface TemplateCheckOptions {
 	 * chooses per variable).
 	 */
 	variableLayoutOffers?: Readonly<Record<string, readonly VariableLayoutOffer[]>>
+	/**
+	 * 🚧 The source is a variable layout, checked against its variable's own
+	 * scope; only then are `shape-mismatch` findings reported (a context
+	 * template receives laid-out keys as text, so the declared shapes do not
+	 * describe what it prints).
+	 * @experimental
+	 */
+	variableLayout?: boolean
 }
 
 /** @experimental */

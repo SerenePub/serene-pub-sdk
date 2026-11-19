@@ -132,6 +132,7 @@
 		canControl,
 		canRerun,
 		canDelete,
+		waitFor: conv.dossier?.rerunWaitsFor,
 		extendRefusal,
 		speechReason: conv.dossier?.speech?.canSpeak === false ? conv.dossier.speech.reason : undefined,
 		refOfMember: conv.refOfMember
@@ -313,7 +314,7 @@
 								</span>
 							{/if}
 						{/each}
-						{#if conv.dossier?.writes.lore && !msg.isGenerating && conv.select.offered}
+						{#if conv.dossier?.isOwner && conv.dossier.writes.lore && !msg.isGenerating && conv.select.offered}
 							<button
 								data-widget-part="messages.message-option"
 								title="Select for summary"

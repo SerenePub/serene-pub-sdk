@@ -512,15 +512,25 @@ export interface SessionCastV1 {
 	characterDetail?: 'full' | 'brief' | 'speaker-only'
 	/**
 	 * 🚧 The session's story present and the lorebook's declared calendar.
-	 * `now` is the session's clock, else its line's clock, else its newest
-	 * history entry (`from` says which); `null` when there is none. `calendar`
-	 * is the declared calendar, `null` for a free-form book. Absent without a
-	 * book.
+	 * Always an object. On a lorebook that keeps no timeline, every value in it
+	 * is `null`, whatever is stored; on one that keeps a timeline, `null` only
+	 * where there is truly none.
+	 *
+	 * - `timeline`: the Timeline switch of the lorebook that governs the
+	 *   session (its attached lorebook's, else its own notes'); agrees with
+	 *   `SessionSettingsV1.timeline`.
+	 * - `now`: the session's clock, else its line's clock, else its newest
+	 *   history entry (`from` says which).
+	 * - `calendar`: the declared calendar, `null` for a free-form book.
+	 * - `sessionStart`: the day of the session's first live stamped message;
+	 *   `null` when none.
 	 * @experimental
 	 */
-	storyTime?: {
+	storyTime: {
+		timeline: boolean
 		now: (StoryTime & { from: 'clock' | 'history' | 'session'; label?: string }) | null
 		calendar: StoryCalendar | null
-	} | null
+		sessionStart: { year: number; month: number; day: number } | null
+	}
 	[k: string]: unknown
 }

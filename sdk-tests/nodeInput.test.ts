@@ -41,7 +41,8 @@ describe('suppliesOf — the runtime twin of InputOf', () => {
 
 	test('reads the params slot schema, with each field type', () => {
 		const s = suppliesOf(C.vectorSearch)
-		assert.deepEqual([...s.params].sort(), ['maxEntries', 'similarityFalloff', 'topK'])
+		// `knownToSpeaker` since kn-2a (2026-11-16); `speakerInCast` since wt-1b-fix2 (2026-11-17).
+		assert.deepEqual([...s.params].sort(), ['knownToSpeaker', 'maxEntries', 'similarityFalloff', 'speakerInCast', 'topK'])
 		assert.equal(s.paramTypes.topK, 'integer')
 		// The defect this whole exercise is named after: `topK` is a PARAMETER.
 		// It must never appear as a port, which is where the binding read it.
@@ -194,7 +195,10 @@ describe('the two derivations agree', () => {
 		// The same seven knobs on all three — one `loreSlots()` helper declares
 		// them, which is what makes one handler honest.
 		assert.deepEqual([...w.params].sort(), [...c.params].sort())
+		// 🚧 `speakerInCast` (wt-1b-fix2): `loreSlots()` declares it for all three lanes, so
+		// history's knobs are the same set again. (was: history alone, plus that one)
 		assert.deepEqual([...w.params].sort(), [...h.params].sort())
+		assert.ok(h.params.includes('speakerInCast'))
 		// World lore takes `params` and `scope`; history takes the same two and,
 		// 🚧 2026-11-15 time-t6c1, the firsthand option's two names.
 		assert.deepEqual([...w.ports].sort(), ['params', 'scope'])

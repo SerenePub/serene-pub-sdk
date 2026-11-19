@@ -115,15 +115,17 @@ A plugin may use them or write the explicit outlet call they expand to.
 
 No node does this for you, and nothing ships wired: a genre opts in. The dated reads that already exist can be combined into a context template.
 
-- `core:query/history-entries@1` reads the dated history band. It publishes the `history` band (entries keyed by date), which a template reads as `{{history}}`, already laid out.
+- `core:query/history-entries@1` reads the dated history band. It publishes the `history` band, a list of rows `{ date, dateDelta, content }`, newest first, which a context template reads as `{{{history}}}`, already laid out.
 - `core:query/stat-trail@1` reads one stat's values over time. Its params are `slotId`, `mode` (`both`, `messages` or `timeline`) and `last`; its `since` in-port takes `{ date: { year, month?, day? } }` and keeps timeline points dated on or after it. Its outputs are `main`, `trail` and `points`.
 - `core:query/lorebook-state@1` with `at` set to a story date `{ year, month?, day? }` reads the world as it stood then. Set it beside a head read (no `at`) to show what changed. Its outputs are `main` and `state`.
-- The `core:var/current-date@1` variable is the present. A template reads it as `currentDate`, with `year`, `month`, `day` and `label`.
+- The `core:var/current-date@1` variable is the present. `currentDate` is a date value (`year`, `month`, `day` and `time`, each part `{ number, name? }`); its layout prints it with `{{{formatDate currentDate}}}`.
 
 ```handlebars
-Now: {{currentDate.label}}
-{{history}}
+Now: {{{currentDate}}}
+{{{history}}}
 ```
+
+In a context template a laid-out key is already text, so the sample prints it as it is; `formatDate` belongs in the variable's layout.
 
 `stat-trail@1` and `lorebook-state@1` publish no band: their documents are JSON. A template names them through the step that feeds Assemble's template context, by the keys of that step's declared out-port schema (`templateScopeAt` lists what a template can reach at a node).
 

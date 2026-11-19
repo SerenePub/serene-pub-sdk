@@ -50,6 +50,8 @@
 	const settings = $derived(
 		readPlacesSettings(widget?.current?.settings?.v1)
 	)
+	/** The session's notes are the owner's: a guest reads the places and opens none. */
+	const canOpen = $derived(widget?.current?.viewer?.v1?.isGuest !== true)
 	const section = $derived(widget?.current?.scope("session:state"))
 	/** The host said this copy does not hold `session:state`: who stands where will never come. */
 	const stateNotGranted = $derived(scopeNotGranted(widget?.current, "session:state"))
@@ -142,6 +144,16 @@
 	const names = (faces: { name: string }[]) => faces.map((f) => f.name).join(", ")
 </script>
 
+{#snippet rowBody(r: (typeof view.rows)[number])}
+	<span data-widget-part="places.name">{r.name}</span>
+	{#if r.here}
+		<span data-widget-part="places.here chip">{t("Here")}</span>
+	{/if}
+	{#if r.category}
+		<span data-widget-part="places.category chip" data-tint={r.tint ?? undefined}>{r.category}</span>
+	{/if}
+{/snippet}
+
 <div data-widget-part="places.root" data-widget="places" data-state={view.state} data-view={mode}>
 	{#if alert}
 		<p data-widget-part="places.alert" role="alert">{alert}</p>
@@ -173,20 +185,18 @@
 						data-tint={r.tint ?? undefined}
 						data-here={r.here ? "" : undefined}
 					>
-						<button
-							type="button"
-							data-widget-part="places.row-open"
-							title={t("Open in lorebook")}
-							onclick={() => openEntry(r.id)}
-						>
-							<span data-widget-part="places.name">{r.name}</span>
-							{#if r.here}
-								<span data-widget-part="places.here chip">{t("Here")}</span>
-							{/if}
-							{#if r.category}
-								<span data-widget-part="places.category chip" data-tint={r.tint ?? undefined}>{r.category}</span>
-							{/if}
-						</button>
+						{#if canOpen}
+							<button
+								type="button"
+								data-widget-part="places.row-open"
+								title={t("Open in lorebook")}
+								onclick={() => openEntry(r.id)}
+							>
+								{@render rowBody(r)}
+							</button>
+						{:else}
+							<span data-widget-part="places.row-open">{@render rowBody(r)}</span>
+						{/if}
 						{#if r.present.length}
 							<span
 								data-widget-part="places.present"
@@ -271,12 +281,14 @@
 							{/each}
 						</dl>
 					{/if}
-					<div data-widget-part="places.detail-actions toolbar">
-						<button type="button" data-widget-part="places.open" onclick={() => openEntry(detail.id)}>
-							<sp-icon name="external-link" size="14"></sp-icon>
-							{t("Open entry")}
-						</button>
-					</div>
+					{#if canOpen}
+						<div data-widget-part="places.detail-actions toolbar">
+							<button type="button" data-widget-part="places.open" onclick={() => openEntry(detail.id)}>
+								<sp-icon name="external-link" size="14"></sp-icon>
+								{t("Open entry")}
+							</button>
+						</div>
+					{/if}
 				</section>
 			{/if}
 		{/if}

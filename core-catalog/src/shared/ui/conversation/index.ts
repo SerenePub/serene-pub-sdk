@@ -40,5 +40,7 @@ export {
 	composerClosedOn,
 	composerClosedPlaceholder,
 } from '@serene-pub/sdk'
+// 🚧 The turn line's background runs: item words and elapsed words.
+export * from './runsInProgress.js'
 // 🚧 The Dialogue box's reading place (PLAN-visual-novel-layout §1.2).
 export * from './readingPlace.js'

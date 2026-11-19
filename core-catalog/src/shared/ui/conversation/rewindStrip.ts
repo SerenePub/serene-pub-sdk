@@ -82,19 +82,24 @@ export function rewindStripState(input: {
 	isOwner: boolean
 	generating: boolean
 	story: boolean
+	/**
+	 * 🚧 The sentence a run holding re-runs greys **Back** with
+	 * (`SessionDossierV1.rerunWaitsFor`); Forward is never greyed by it.
+	 */
+	waitFor?: string | null
 }): RewindStripState {
 	const r = input.rewind
 	const ahead = r && r.ahead > 0 ? Math.trunc(r.ahead) : 0
 	const step = r?.step === 'message' ? 'message' : 'turn'
-	const press = (serverReason: string | null | undefined): RewindPressState => {
+	const press = (serverReason: string | null | undefined, waitFor?: string | null): RewindPressState => {
 		const reason = !input.isOwner
 			? REWIND_STRIP_REASONS.notOwner
 			: input.generating
 				? REWIND_STRIP_REASONS.generating
-				: (serverReason ?? undefined)
+				: (waitFor || serverReason || undefined)
 		return reason ? { disabled: true, reason } : { disabled: false }
 	}
-	const back = press(r?.back)
+	const back = press(r?.back, input.waitFor)
 	if (!back.disabled && r?.backTakes) back.takes = backTakesText(r.backTakes)
 	return {
 		shown: !!r && input.story && input.isOwner,

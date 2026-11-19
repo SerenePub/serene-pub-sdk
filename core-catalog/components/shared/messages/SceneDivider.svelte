@@ -46,6 +46,9 @@
 	const scene = $derived(divider.scene)
 	const name = $derived(scene.name?.trim() ? scene.name : "Scene")
 	const canEdit = $derived(conv.scenes.boundaries)
+	/** The session's notes are the owner's: a guest's divider names the scene and opens nothing. */
+	const isOwner = $derived(!!conv.dossier?.isOwner)
+	const startsHere = $derived(startsEntry && isOwner)
 	const refusal = $derived(
 		conv.scenes.refusal?.at === "scene" && conv.scenes.refusal.id === scene.id
 			? conv.scenes.refusal.text
@@ -225,7 +228,7 @@
 				<sp-icon name="film" size="14"></sp-icon>
 				{name}
 			</button>
-		{:else}
+		{:else if isOwner}
 			<button
 				type="button"
 				data-widget-part="messages.scene-title"
@@ -235,6 +238,11 @@
 				<sp-icon name="film" size="14"></sp-icon>
 				{name}
 			</button>
+		{:else}
+			<span data-widget-part="messages.scene-title">
+				<sp-icon name="film" size="14"></sp-icon>
+				{name}
+			</span>
 		{/if}
 		{#if divider.open}
 			<span data-widget-part="messages.scene-title-state">open</span>
@@ -294,7 +302,7 @@
 				{/if}
 			</span>
 		{/if}
-		{#if canEdit || startsEntry}
+		{#if canEdit || startsHere}
 			<!-- `sp-popover` (§3.5): the host's positioned panel; the rows wear
 			     the message menu's parts beside their own, so they read as one
 			     family of menus. -->
@@ -315,7 +323,7 @@
 					</button>
 					<div data-widget-part="messages.scene-menu-panel messages.message-options-panel">
 						<article data-widget-part="messages.scene-menu-list messages.message-options-list">
-							{#if startsEntry}
+							{#if startsHere}
 								<button
 									type="button"
 									data-widget-part="messages.scene-option messages.message-option"
@@ -358,15 +366,17 @@
 										<span>{reviewing ? "Review summary" : "Summarize"}</span>
 									</button>
 								{/if}
-								<button
-									type="button"
-									data-widget-part="messages.scene-option messages.message-option"
-									title="Open this scene in the lorebook"
-									onclick={press(openInLore)}
-								>
-									<sp-icon name="external-link" size="16"></sp-icon>
-									<span>Open in lorebook</span>
-								</button>
+								{#if isOwner}
+									<button
+										type="button"
+										data-widget-part="messages.scene-option messages.message-option"
+										title="Open this scene in the lorebook"
+										onclick={press(openInLore)}
+									>
+										<sp-icon name="external-link" size="16"></sp-icon>
+										<span>Open in lorebook</span>
+									</button>
+								{/if}
 								{#if divider.live}
 									{#if divider.startEarlier !== null || divider.startLater !== null || divider.reopens}
 										<hr data-widget-part="messages.scene-menu-divider messages.message-options-divider" />

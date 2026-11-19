@@ -253,3 +253,14 @@ test('Back’s words at a table and in Story: person lines counted, the newest m
 	assert.equal(takes(msg('Wren', true, 1)), 'your line and 1 line filed on it')
 	assert.equal(takes(msg('Ash', false, -2)), 'the newest message (Ash)')
 })
+
+test('a run that holds re-runs greys Back with its sentence, after the owner and reply words, and never Forward', () => {
+	const w = 'Wait for Rest to finish, or stop it first.'
+	const r = { ahead: 1, back: null, forward: null }
+	const held = rewindStripState({ rewind: r, isOwner: true, generating: false, story: true, waitFor: w })
+	assert.deepEqual(held.back, { disabled: true, reason: w })
+	assert.deepEqual(held.forward, { disabled: false })
+	assert.equal(rewindStripState({ rewind: r, isOwner: true, generating: true, story: true, waitFor: w }).back.reason, REWIND_STRIP_REASONS.generating)
+	assert.equal(rewindStripState({ rewind: r, isOwner: false, generating: false, story: true, waitFor: w }).back.reason, REWIND_STRIP_REASONS.notOwner)
+	assert.equal(rewindStripState({ rewind: r, isOwner: true, generating: false, story: true, waitFor: null }).back.disabled, false)
+})

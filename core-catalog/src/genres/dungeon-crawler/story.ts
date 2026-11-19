@@ -132,7 +132,8 @@ import { TABLE_CHANNEL } from '../../shared/ui/conversation/tableChannel.js'
  *    reference, and `location:<entry id>` for each place one stands in;
  *    `actions` — `[{ owner, text }]`, each live seat's declared lines, else
  *    its standing order;
- *  - `clockBase` (the session's story now, as the cast read carries it),
+ *  - `clockBase` (the session's story now, as the cast read carries it), `clockStart` (the crawl's first day, the same way),
+ *    `clockCalendar` (its calendar, `null` for a free-form book — the Day count runs through it),
  *    `rules` (`difficulty`), `seats`, `places`, `people` — as read; `log` — the Journal's newest lines; `crib` (the preamble's one
  *    crib builder), `brief`;
  *  - `rigour` — the session's, as its document carries it (empty when it
@@ -168,6 +169,8 @@ var rules = { difficulty: text(w0.difficulty) || "fair" };
 // another (Story: words), and Vis Itineris's casting and dying choices.
 var rs = rulesetOf(v.ruleset);
 var clockBase = storyNowClock(own(own(v.cast).storyTime).now) || ${JSON.stringify(DUNGEON_CRAWLER_EPOCH)};
+var clockStart = storyStartClock(own(own(v.cast).storyTime).sessionStart) || clockBase;
+var clockCalendar = own(own(v.cast).storyTime).calendar || null;
 var seats = seatsOf(doc, state);
 // 🚧 What a level brings to each seat's full health (S4, D9: the genre's
 // HP_PER_LEVEL retired): its class's kit's level gain, read off the
@@ -221,7 +224,7 @@ function placeNamed(name) {
 var crib = cribLines(progress, journal, { state: state, places: v.places, people: v.people, log: log, detail: true });
 
 var brief = [];
-brief.push("Difficulty: " + rules.difficulty + ". Time: " + clockLabel(clockBase) + ".");
+brief.push("Difficulty: " + rules.difficulty + ". Time: " + clockLabel(clockBase, clockStart, clockCalendar) + ".");
 var party = [];
 // Each live seat's action this round: what it declared, else its standing order.
 var actions = [];
@@ -288,7 +291,7 @@ return {
 	owners: owners, actions: actions, rigour: text(doc.rigour),
 	decides: rs.decides, casting: rs.casting, pointsSlot: rs.pointsSlot, fall: rs.fall, deathSaves: rs.deathSaves, rulesetRigour: rs.rigour,
 	conditions: own(v.ruleset).conditions || null,
-	clockBase: clockBase, rules: rules, seats: seats, places: places, people: people, log: log,
+	clockBase: clockBase, clockStart: clockStart, clockCalendar: clockCalendar, rules: rules, seats: seats, places: places, people: people, log: log,
 	crib: crib.join("\\n"), brief: brief.join("\\n")
 };
 `,
@@ -766,7 +769,7 @@ for (var lu = 0; lu < seats.length; lu++) {
 // the journal's time line reads \`clockNext\`.
 var clockNext = null;
 if (plan && plan.clock.minutes > 0) {
-	clockNext = addMinutes(b.clockBase, plan.clock.minutes);
+	clockNext = addMinutes(b.clockBase, plan.clock.minutes, b.clockCalendar);
 	if (!clockNext || clockNext === b.clockBase) clockNext = null;
 }
 var clockMinutes = clockNext ? Math.round(plan.clock.minutes) : 0;

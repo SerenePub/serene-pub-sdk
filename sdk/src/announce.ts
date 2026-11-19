@@ -328,8 +328,8 @@ export interface PresetDefaults {
 	envoys?: string[]
 	/**
 	 * 🚧 A preset's timeline default: whether a new session's lorebook starts
-	 * with a timeline when the session starts on its own notes. Left out = the
-	 * genre's default (a genre that keeps story time defaults to one). A genre
+	 * with a timeline when the session starts on its own notes. Left out = none,
+	 * unless the genre requires one (`GenreDecl.timeline`). A genre
 	 * that requires a timeline (`GenreDecl.timeline`) refuses `false` at
 	 * declaration. Only a default for a new session's lorebook; the lorebook
 	 * decides whether story time moves.

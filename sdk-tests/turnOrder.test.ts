@@ -405,6 +405,7 @@ describe('A1 · SessionSettingsV1 / SessionCastV1 / the turn types compile', () 
 			sessionScenario: null,
 			isGroup: false,
 			currentCharacterId: null,
+			storyTime: { timeline: true, now: null, calendar: null, sessionStart: null },
 		}
 		const candidate: TurnCandidateV1 = {
 			ref: 'envoy:mascot',
@@ -429,6 +430,7 @@ describe('A1 · SessionSettingsV1 / SessionCastV1 / the turn types compile', () 
 			fields: { autoAdvance: 'round' },
 			scenario: null,
 			lorebookId: null,
+			timeline: true,
 			tags: [],
 			channels: ['main'],
 			cast,

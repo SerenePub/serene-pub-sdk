@@ -372,6 +372,7 @@ describe('shape-mismatch: a typed value treated as a shape it is not', () => {
 	const OPTS = {
 		helpers: ['formatDate', 'formatDateDelta', 'pad', 'jsonValue'],
 		liquid: { filters: ['formatDate', 'formatDateDelta', 'pad', 'jsonValue'] },
+		variableLayout: true,
 	}
 	const shape = (engine: string, src: string, scope = S) =>
 		checkTemplateSource(engine, src, scope, OPTS).filter((f) => f.kind === 'shape-mismatch')
@@ -487,6 +488,20 @@ describe('shape-mismatch: a typed value treated as a shape it is not', () => {
 	test('a Liquid loop variable or assign is never judged against the scope', () => {
 		assert.deepEqual(shape(LIQUID, '{% for history in names %}{{ history }}{% endfor %}', S), [])
 		assert.deepEqual(shape(LIQUID, '{% assign history = "x" %}{{ history }}', S), [])
+	})
+
+	test('a source that is not a variable layout reports no shape-mismatch', () => {
+		const { variableLayout: _layout, ...asContextTemplate } = OPTS
+		for (const [engine, src] of [
+			[HBS, '{{{profile}}}{{#each count}}{{/each}}{{formatDate scenario}}{{#each history}}{{@key}}{{/each}}'],
+			[LIQUID, '{{ profile }}{{ history }}{{ scenario | formatDate }}{% for n in count %}{% endfor %}'],
+		] as const)
+			assert.deepEqual(
+				checkTemplateSource(engine, src, S, asContextTemplate).filter(
+					(f) => f.kind === 'shape-mismatch',
+				),
+				[],
+			)
 	})
 
 	test('it is a warning only: nothing here is an error, with or without untyped sources', () => {

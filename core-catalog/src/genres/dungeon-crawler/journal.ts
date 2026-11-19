@@ -141,7 +141,7 @@ if (b.fresh) {
 	// Death's door is a \`changed\` line — unless it already IS the round's
 	// \`did\` line (the Planner wrote no summary): never said twice.
 	if (!travelogue || (plan && plan.roundSummary)) for (var js = 0; js < said.length; js++) journalLines.push({ kind: "changed", text: said[js] });
-	if (clockNext) journalLines.push({ kind: "time", text: clockLabel(b.clockBase) + " \u2192 " + clockLabel(clockNext) + "." });
+	if (clockNext) journalLines.push({ kind: "time", text: clockLabel(b.clockBase, b.clockStart, b.clockCalendar) + " \u2192 " + clockLabel(clockNext, b.clockStart, b.clockCalendar) + "." });
 	var leadsBefore = list(own(base.journal).leads, 6);
 	var leadsNow = list(journal.leads, 6);
 	for (var jl = 0; jl < leadsNow.length; jl++) if (leadsBefore.indexOf(leadsNow[jl]) < 0) journalLines.push({ kind: "lead", text: "New lead: " + leadsNow[jl] });

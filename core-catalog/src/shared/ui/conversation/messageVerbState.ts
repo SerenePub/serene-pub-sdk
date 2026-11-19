@@ -86,6 +86,11 @@ export interface VerbContext {
 	 * off, an older turn). Absent reads as true; `canControl` still greys it.
 	 */
 	canDelete?: boolean
+	/**
+	 * 🚧 The sentence a run holding re-runs greys swipe, retry and delete with
+	 * (`SessionDossierV1.rerunWaitsFor`). Never edit, branch, hide, extend or stop.
+	 */
+	waitFor?: string
 	/** Why Extend is unavailable in this session, when it is. */
 	extendRefusal?: string
 	/** The action list's own answer — `canAct` off `sessions:actions`. */
@@ -261,7 +266,7 @@ export function coreVerbState(key: string, ctx: VerbContext): VerbState {
 		case 'retry':
 			return shown(
 				isReply(m) && ctx.isLastMessage && !m.isGenerating,
-				off([!canRerun, R.notYours], when),
+				off([!canRerun, R.notYours], [!!ctx.waitFor, ctx.waitFor], when),
 			)
 		case 'extend':
 			return shown(
@@ -279,14 +284,17 @@ export function coreVerbState(key: string, ctx: VerbContext): VerbState {
 		case 'swipe':
 			return shown(
 				isReply(m) && !m.isGenerating,
-				off([!canRerun, R.notYours], [ctx.editing, R.editing], when),
+				off([!canRerun, R.notYours], [!!ctx.waitFor, ctx.waitFor], [ctx.editing, R.editing], when),
 			)
 		case 'hide':
 			return off([!ctx.canControl, R.notYours], ...busy)
 		case 'delete':
 			// 🚧 Hidden, never greyed, where the page says the host would refuse it
 			// (a kept turn under Honour mode off, owner ruling ★9, 2026-10-18).
-			return shown(ctx.canDelete !== false, off([!ctx.canControl, R.notYours], ...busy))
+			return shown(
+				ctx.canDelete !== false,
+				off([!ctx.canControl, R.notYours], [!!ctx.waitFor, ctx.waitFor], ...busy),
+			)
 		default: {
 			// An item-gated action's audience is decided on this row: the
 			// item rule's answer rides into the verdict beside the list's.

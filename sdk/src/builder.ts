@@ -243,7 +243,7 @@ export interface BuiltNode {
 		status?: I18n
 		label?: I18n
 		purpose?: I18n
-		/** 🚧 R54: the owner chooses this step's prompt (among those not hidden) — see `NodeOpts.expose.promptReach`. */
+		/** ⏳ Transitional (R6): ignored by the host, which offers the owner every model call's prompt choice — see `NodeOpts.expose.promptReach`. */
 		promptReach?: 'owner'
 	}
 	/** The placement's `prefers`, when stated — see `NodeOpts.prefers`. */
@@ -508,12 +508,10 @@ export interface NodeOpts {
 		/** The step purpose: what this step is for, under its settings heading — see `BuiltNode.expose` for where it is allowed. */
 		purpose?: I18n
 		/**
-		 * 🚧 **The prompt choice's reach** (R54, 2026-10-21): `'owner'` offers
-		 * the session's owner a choice of this step's prompt — among the
-		 * prompts of its slot's pool an administrator has not hidden — as a
-		 * setting of the pipeline. Never the prompt's text: members never edit
-		 * a prompt. Only on a step whose definition declares a `prompts` slot.
-		 * Absent: an administrator's choice alone.
+		 * ⏳ **Transitional** (R6): the host offers a session's owner the
+		 * prompt choice of every model call that offers one, whatever this
+		 * says — the choice, never the prompt's text. Kept so existing specs
+		 * build; its only value is `'owner'`.
 		 */
 		promptReach?: 'owner'
 	}

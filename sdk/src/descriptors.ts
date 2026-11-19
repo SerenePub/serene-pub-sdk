@@ -10,7 +10,7 @@
 
 import type { EntityKind } from './entities.js'
 import type { Finding } from './validate.js'
-import { exposureFindings } from './exposure.js'
+import { exposureFindings, templateExposureWarnings } from './exposure.js'
 import { pluginRuleRef } from './pluginRuleRef.js'
 import type { ShapeId } from './shapes.js'
 import type { CapabilityId } from './capabilities.js'
@@ -2485,10 +2485,25 @@ function register<D extends Descriptor<any, any, any>>(d: D): D {
 	// A finding, not a refusal: the fallback is documented (inference), the
 	// omission is recorded, and `validate()` says it on every placement.
 	const reviewFinding = reviewFieldsFinding(d as Descriptor)
-	if (reviewFinding) registrationFindings.set(d.id, [reviewFinding])
+	// G7: a template or variables exposure is ignored, with a warning kept here beside it.
+	const noted = [...(reviewFinding ? [reviewFinding] : []), ...templateExposureOf(d as Descriptor)]
+	if (noted.length) registrationFindings.set(d.id, noted)
 	else registrationFindings.delete(d.id)
 	types.set(d.id, d as Descriptor)
 	return d
+}
+
+/**
+ * Where a definition's slots expose a context or variable template to the owner (G7): warnings, by slot kind then key.
+ * @internal
+ */
+export function templateExposureOf(d: Pick<Descriptor, 'id' | 'slots'>): string[] {
+	const out: string[] = []
+	for (const [slotName, slot] of Object.entries(d.slots ?? {}))
+		out.push(
+			...templateExposureWarnings(slot?.schema as never, `${d.id} slots.${slotName}.schema`, slot?.kind),
+		)
+	return out
 }
 
 /** 🚧 A node's settings may reach the owner; model plumbing never does (A10, R1 — ruled 10-12). */

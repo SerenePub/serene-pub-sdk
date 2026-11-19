@@ -1075,7 +1075,9 @@ describe("core's announcement (golden)", () => {
 		// Moved 2026-11-13 (lead): Story's `history` moved out of `shape` to the genre, so Back's one-message step is registered. Not proven by deletion. (was '1711e7316b52542f')
 		// Moved 2026-11-14 (timeline-c): the Lair and the Dungeon Crawler declare `timeline: 'required'`; Story Minimal declares `defaults: { timeline: false }` and its description names the timeline. Not proven by deletion: taken on a dist that also carries any other session's catalogue changes since the previous pin. (was 'f6f145e14824ad14')
 		// Moved 2026-11-15 (time-t6f): Story's reply and the Lair's delver voice place `core:query/unknown-entries@1` and wire its exclusions into their `eligible`. Not proven by deletion; the dist was in step with source before the lane's build. (was 'd997da157b5f16ab')
-		assert.equal(digest.slice(0, 16), '506cddbac87c5bc8')
+		// Moved 2026-11-16 (kn-2a): Story's reply and the Lair's delver voice no longer place `core:query/unknown-entries@1` (the lore reads leave out what the speaker does not know by default, `knownToSpeaker`). Proven: back to exactly the pre-time-t6f digest. (was '506cddbac87c5bc8')
+		// Moved 2026-11-16 (tl-4-w4): Story's description says story time when the lorebook keeps it; the Dungeon Crawler's scripts count days from the session's first day (`clockLabel(clock, start)`, `storyStartClock`). Not proven by deletion: the dist may also carry other lanes' changes. (was 'd997da157b5f16ab')
+		assert.equal(digest.slice(0, 16), '2e13348a869afb4c')
 	})
 })
 

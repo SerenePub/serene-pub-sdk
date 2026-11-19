@@ -151,6 +151,7 @@ export function checkTemplateSourceReport(
 		lines,
 		isHandlebars ? 'handlebars' : 'liquid',
 		options.variableLayoutOffers,
+		options.variableLayout === true,
 	)
 	try {
 		if (isHandlebars) walkHandlebars(parsed as HbsProgram, scope, helperSet(options), sink)
@@ -301,6 +302,7 @@ class FindingSink {
 		readonly lines: number[],
 		private readonly engine: 'handlebars' | 'liquid' = 'handlebars',
 		private readonly offers?: TemplateCheckOptions['variableLayoutOffers'],
+		private readonly variableLayout = false,
 	) {}
 
 	private get nameSeverity(): TemplateFinding['severity'] {
@@ -409,6 +411,8 @@ class FindingSink {
 
 	/** A typed value treated as a shape it is not. Always a warning: the engines render it anyway. */
 	shapeMismatch(path: string, message: string, fix: string, at: At, tag?: Span) {
+		// Only a variable layout is read against its variable's declared shapes.
+		if (!this.variableLayout) return
 		this.push({
 			kind: 'shape-mismatch',
 			severity: 'warning',

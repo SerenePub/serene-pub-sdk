@@ -18,7 +18,14 @@
 	 *   *<routine> is running*, or a count with the list in its tooltip); a
 	 *   failed run and Review always win it, and it stays quiet while a reply
 	 *   streams. It informs: no Stop.
-	 * - **Right, who is next** (`messages.turn-line-next`): who is typing (the
+	 * - **Background runs** (`turn-line.runs`): the session's actions,
+ *   routines and summaries in progress (`dossier.runsInProgress`), one
+ *   item each — name, status words, elapsed, **Stop** where the viewer may
+ *   stop it (`stop-run`); *waiting for review* with no Stop when parked;
+ *   past three, a count button expands the rest in place. A run that ends
+ *   stays a moment as *‹name› finished*. One polite live region announces
+ *   arrivals. Never a reply's run, never a line-bound run.
+ * - **Right, who is next** (`messages.turn-line-next`): who is typing (the
 	 *   page's `session-banners` view), then `NextCharacterBlock` exactly as
 	 *   it always drew — or **Stop** while the reply streams, or **Try again**
 	 *   (the reply's `retry` verb, the error row's own Retry) after it failed.
@@ -27,9 +34,20 @@
 	 *
 	 * In a narrow box the pill is all of the left half: its links live in the
 	 * pill's own panel (`sp-popover`), which the pill opens at every width.
+	 * The notice place (`turn-line.notice`) shows *Time limits off* while the
+	 * dossier's `stepTimeLimitsOff` is set, unless a `notice` snippet fills it.
+	 *
 	 * Reads only the conversation (its rows, its dossier, its events); acts
 	 * only through its verbs and requests.
 	 */
+	import { untrack, type Snippet } from "svelte"
+	import {
+		RUNS_SHOWN_BEFORE_COUNT,
+		runElapsedWords,
+		runItemWords,
+		runTickMs
+	} from "@serene-pub/core-catalog/conversation"
+	import { composerSendShown, composerSendShownOf } from "../composer/target"
 	import type { NextUp } from "../turn-line/settings"
 	import NextCharacterBlock from "./NextCharacterBlock.svelte"
 	import StateProposalList from "./StateProposalList.svelte"
@@ -38,9 +56,11 @@
 	interface Props {
 		/** The `nextUp` setting: what the right half shows; `hidden`, none of it. */
 		nextUp: NextUp
+		/** 🚧 Fills the notice place; when absent it shows *Time limits off* while the dossier's `stepTimeLimitsOff` is set. */
+		notice?: Snippet
 	}
 
-	let { nextUp }: Props = $props()
+	let { nextUp, notice }: Props = $props()
 
 	const conv = useConversation()
 	const dossier = $derived(conv.dossier)
@@ -58,11 +78,17 @@
 	}
 	const rows = $derived(conv.rows as Row[])
 	/**
-	 * 🚧 The composer under this line already offers Stop (its newest row is
-	 * generating — the composer's own rule): this line does not offer a
-	 * second (2026-10-18, the 100-turn walk #28: four Stops during a Rest).
+	 * 🚧 The Composer beside this line draws Send: the host's answer for the
+	 * setting (`dossier.composer.sendShown`, absent reads as shown), and at the
+	 * compact width always, as the Composer reads it (`composerSendShown`).
 	 */
-	const composerStops = $derived(!!rows[rows.length - 1]?.isGenerating)
+	const sendShown = $derived(composerSendShown(composerSendShownOf(dossier), conv.ctx.layout?.v1?.tier))
+	/**
+	 * 🚧 The composer under this line already offers Stop (it shows Send and its
+	 * newest row is generating): this line does not offer a second. With Send
+	 * hidden, or no Composer beside, this line always offers the reply's Stop.
+	 */
+	const composerStops = $derived(sendShown && !!rows[rows.length - 1]?.isGenerating)
 	/** A reply some run wrote: a greeting opens the session, no run wrote it. */
 	const isReply = (m: Row) =>
 		(!!m.characterId || !!m.isNarratorResponse || !!m.isGenerating) && !m.metadata?.isGreeting
@@ -145,14 +171,67 @@
 	})
 	/** The left half's text for background work: nothing while a reply, a failure or Review holds it. */
 	const backgroundLine = $derived(
-		!backgroundItems.length || status || hasLinks || turnState === "live"
+		runs || !backgroundItems.length || status || hasLinks || turnState === "live"
 			? ""
 			: backgroundItems.length === 1
 				? backgroundItems[0]
 				: `${backgroundItems.length} things are running in the background`
 	)
 
-	const showNext = $derived(nextUp !== "hidden" && !!dossier && !dossier.readOnly)
+	/** 🚧 With Send hidden Continue stays reachable here, even under `hidden`. */
+	const nextShown = $derived(nextUp !== "hidden" || !sendShown)
+	const nextMode = $derived<NextUp>(nextUp === "hidden" ? "head" : nextUp)
+	const showNext = $derived(nextShown && !!dossier && !dossier.readOnly)
+
+	/**
+	 * 🚧 Background runs in progress. Present: this list is the background
+	 * line (the host sent it). Absent (an older host): the scenes' summary
+	 * state and `runningRoutineNames` above are read instead.
+	 */
+	const runs = $derived(dossier?.runsInProgress)
+	let runsOpen = $state(false)
+	const runsShown = $derived(runs ? (runsOpen ? runs : runs.slice(0, RUNS_SHOWN_BEFORE_COUNT)) : [])
+	const runsMore = $derived(runs ? Math.max(0, runs.length - RUNS_SHOWN_BEFORE_COUNT) : 0)
+
+	/** Elapsed words tick once a second; once a minute under reduced motion. */
+	let now = $state(Date.now())
+	$effect(() => {
+		if (!runs?.length) return
+		now = Date.now()
+		const reduced = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches
+		const timer = setInterval(() => (now = Date.now()), runTickMs(reduced))
+		return () => clearInterval(timer)
+	})
+
+	/** How long a finished run stays on the line. */
+	const FINISHED_MOMENT_MS = 4000
+	let finished = $state<{ id: string; name: string }[]>([])
+	let seen = new Map<string, string>()
+	const finishTimers = new Set<ReturnType<typeof setTimeout>>()
+	$effect(() => {
+		const current = runs
+		untrack(() => {
+			if (!current) {
+				seen = new Map()
+				return
+			}
+			const ids = new Set(current.map((r) => r.id))
+			for (const [id, name] of seen) {
+				if (ids.has(id)) continue
+				finished = [...finished.filter((f) => f.id !== id), { id, name }]
+				const timer = setTimeout(() => {
+					finishTimers.delete(timer)
+					finished = finished.filter((f) => f.id !== id)
+				}, FINISHED_MOMENT_MS)
+				finishTimers.add(timer)
+			}
+			finished = finished.filter((f) => !ids.has(f.id))
+			seen = new Map(current.map((r) => [r.id, r.name]))
+		})
+	})
+	$effect(() => () => {
+		for (const t of finishTimers) clearTimeout(t)
+	})
 </script>
 
 <!-- The turn line's parts (`messages.turn-line*`, STYLE-GUIDE §6.16): no
@@ -250,6 +329,62 @@
 			{/if}
 		</div>
 	{/if}
+	{#if runs}
+		<!-- One polite live region for the list: arrivals are announced here,
+		     never per item. Drawn whenever the dossier carries the list, empty when no run is in progress. -->
+		<div data-widget-part="turn-line.runs" aria-live="polite" aria-relevant="additions text">
+			{#each runsShown as run (run.id)}
+				{@const words = runItemWords(run)}
+				<span data-widget-part="turn-line.run-item" data-run-kind={run.kind} data-parked={run.parked ? "" : undefined}>
+					<span data-widget-part="turn-line.run-name">{run.name}</span>
+					{#if words.length}
+						<span data-widget-part="turn-line.run-status">{words.join(" · ")}</span>
+					{/if}
+					{#if run.since !== undefined}
+						<span data-widget-part="turn-line.run-since" aria-hidden="true">{runElapsedWords(run.since, now)}</span>
+					{/if}
+					{#if run.mayStop && !run.parked}
+						<button
+							type="button"
+							data-widget-part="turn-line.run-stop"
+							aria-label={`Stop ${run.name}`}
+							onclick={() => void conv.request("stop-run", { id: run.id })}
+						>
+							<sp-icon name="square" size="12"></sp-icon>
+							<span>Stop</span>
+						</button>
+					{/if}
+				</span>
+			{/each}
+			{#if runsMore > 0}
+				<button
+					type="button"
+					data-widget-part="turn-line.runs-more"
+					aria-expanded={runsOpen}
+					onclick={() => (runsOpen = !runsOpen)}
+				>
+					{runsOpen ? "Show fewer" : `${runsMore} more`}
+				</button>
+			{/if}
+			{#each finished as done (done.id)}
+				<span data-widget-part="turn-line.run-item" data-finished="">
+					<span data-widget-part="turn-line.run-name">{done.name}</span>
+					<span data-widget-part="turn-line.run-status">finished</span>
+				</span>
+			{/each}
+		</div>
+	{/if}
+	{#if notice}
+		<div data-widget-part="turn-line.notice">{@render notice()}</div>
+	{:else if dossier?.stepTimeLimitsOff === true}
+		<div data-widget-part="turn-line.notice">
+			<span
+				data-widget-part="turn-line.limits-off"
+				title="Step time limits are off in Admin › Diagnostics. A stuck step waits until someone stops it."
+				>Time limits off</span
+			>
+		</div>
+	{/if}
 	{#if showNext && dossier}
 		<div data-widget-part="messages.turn-line-next turn-line.next messages.next-up turn-line.next-up">
 			<!-- Who else is writing (the page's view): a pill, when someone is. -->
@@ -282,7 +417,7 @@
 				<NextCharacterBlock
 					order={dossier.turn.order}
 					candidates={dossier.turn.candidates}
-					mode={nextUp}
+					mode={nextMode}
 					shouldShow={dossier.turn.show && conv.edit.id === null}
 					avatarFor={(ref) =>
 						// 🚧 `seated-member:` resolves to a face as `character:` does. Not `player-seat:`: the page's

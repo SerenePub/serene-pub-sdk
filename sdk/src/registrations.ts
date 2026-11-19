@@ -65,7 +65,7 @@ import {
 import { conditionFindings, type ConditionDecl } from './conditions.js'
 import { fitOf } from './entities.js'
 import { actionsOf, isActionIdentity, type NormalizedAction } from './actions.js'
-import { getDefinition } from './descriptors.js'
+import { getDefinition, templateExposureOf } from './descriptors.js'
 import { exposureFindings } from './exposure.js'
 
 // ── Triggers ────────────────────────────────────────────────────────────────
@@ -821,6 +821,14 @@ export function registrationFindings(
 							),
 						)
 				}
+				for (const m of def ? templateExposureOf(def) : [])
+					out.push(
+						warn(
+							'exposed template',
+							`${at}: '${d.pipeline}' ${n.key}: ${m}`,
+							'templates are an administrator\'s (owner ruling G7): drop reach: \'owner\' from it',
+						),
+					)
 			}
 			out.push(
 				...pipelineDefaultsFindings(p).map((m) =>

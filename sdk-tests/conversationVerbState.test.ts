@@ -592,3 +592,17 @@ describe('the item document names the speaker (R11)', () => {
 		assert.deepEqual(ctx({ role: 'user', personaId: 4 }), [false, undefined])
 	})
 })
+
+describe('a run that holds re-runs', () => {
+	const w = 'Wait for Rest to finish, or stop it first.'
+	it('greys swipe, retry and delete with its sentence; edit, branch, hide, extend and stop are untouched', () => {
+		for (const key of ['swipe', 'retry', 'delete']) {
+			const s = state(key, { waitFor: w, msg: { id: 1, characterId: 7, content: 'hello', role: 'assistant', metadata: { swipes: { currentIdx: 0, history: ['a', 'b'] } } } })
+			assert.deepEqual([s.disabled, s.reason], [true, w], key)
+		}
+		for (const key of ['edit', 'branch', 'hide', 'extend', 'stop']) assert.notEqual(state(key, { waitFor: w }).reason, w, key)
+	})
+	it('the audience’s own word comes first', () => {
+		assert.equal(state('retry', { waitFor: w, canControl: false }).reason, 'not yours to change')
+	})
+})

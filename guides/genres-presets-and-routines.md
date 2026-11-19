@@ -137,9 +137,9 @@ weighs the rules' `countsTime` against it. A genre that names `slots`, `sheets` 
 `customAttributes` is refused: what your own pipelines keep for their tools belongs in your annex
 fields.
 
-🚧 A genre that keeps `'story'` time starts a new session's lorebook with a timeline; `'real'`,
-`'none'` or nothing starts none. Add `timeline: 'required'` (only with `keepsTime: 'story'`) for a
-genre's timeline mandate: no preset of it may start a new lorebook undated. It is not a lock on a
+🚧 A new session's own notes start with no timeline, whatever `keepsTime` says (it only feeds
+ruleset fit). Add `timeline: 'required'` (only with `keepsTime: 'story'`) for a genre's timeline
+mandate: its new sessions' notes start with one and no preset of it may start them undated. It is not a lock on a
 session; a session on an undated lorebook still plays.
 
 ## Routines and cadences
@@ -398,7 +398,7 @@ Story's **Living** preset, one person and one character:
 
 ## What a character was there for
 
-🚧 By default a character reads the whole session. A genre can narrow that to what the character was there for. It is opt-in, node by node: wire `firsthandFor` on `core:query/session-history@1`, on `core:query/earlier-scenes@1` and on `core:query/history-entries@1`, and that read leaves out what the speaker missed. Wire nothing and nothing changes.
+⏳ Transitional: for scenes and days this is superseded by the `speakerInCast` param (next section); it is kept because a pipeline of a user's own may wire it. 🚧 By default a character reads the whole session. A genre can narrow that to what the character was there for. It is opt-in, node by node: wire `firsthandFor` on `core:query/session-history@1`, on `core:query/earlier-scenes@1` and on `core:query/history-entries@1`, and that read leaves out what the speaker missed. Wire nothing and nothing changes.
 
 ```ts nocheck a fragment: the three reads of a reply step, with the option wired
 .query('history', ($) =>
@@ -499,51 +499,239 @@ return rows.filter(
 
 It misses a character addressed by a nickname or a title, and it never reads scene summaries.
 
+## Which scenes a character was in
+
+🚧 On a character's own turn, the reads keep to the scenes the character was in: `core:query/earlier-scenes@1`, `core:query/history-entries@1`, and every read that carries `knownToSpeaker` (the two other lore lanes, `lorebook-triggers@1`, `lorebook-entries@1`, `entries-named@1`, `vector-search@1`, `entity-search@1`, `entity-link@1`, `relationship-search@1`). Nothing is placed and nothing is wired: each carries a boolean param, `speakerInCast`, that defaults to `true` (label *Only scenes the speaker was in*). `session-history@1` does not carry it, so the transcript in the window is not filtered. The judging is done in the host's lore read for the read that asked, so a pipeline that wants the whole run to read everything sets it off on every one of them (the app's settings switch does that in one go); core tools carry no params and follow the default, on. A turn no single character speaks, such as the narrator's, reads everything.
+
+- **Earlier scenes** returns only the scenes whose cast lists the speaker. An open scene is kept, and so are a scene whose cast was never worked out (no stored cast at all) and one whose worked-out cast lists nobody.
+- **History entries**, for a compiled day: if the speaker is in the cast of every scene of this session compiled into it, the day shows its own text. If it misses any, the day shows the summaries of the scenes whose cast lists it, in story order, under the day's date, at most twice the day's own text in length (when the summaries are longer the day keeps them from its start, in story order, and drops from the end; the first scene's summary is always kept whole). A day it was in none of, or whose kept scenes have no summary, is left out of the read itself. The judgement is made once, in the host's lore read, so it holds however the day is found: keywords, search by meaning, entity search, the triggers read, keyword chains, a link's far end, the core tools. A day with none of this session's scenes (written by hand, or by another session) is untouched.
+
+Who a scene lists is the scene compiler's answer, stored once as the scene's cast. The reads only ask the stored cast, so a genre or plugin that compiles a cast differently changes what the reads see without touching them. Today the stored cast lists the senders, the roster (seated characters not benched, every player seat) and the names in lines.
+
+To read everything in a custom pipeline, state the value in the pipeline's declared defaults, in each such read's `params`, as with `knownToSpeaker` below (a preset or a genre registration can do the same):
+
+```ts nocheck a fragment: one read with the param switched off
+.query('earlier', ($) => C.earlierScenes.v1({ scope: $.input.sessionScope, params: slot.params() }))
+.defaults((d) => d.params('earlier', { speakerInCast: false }))
+```
+
+The key belongs in `params`, never at the top level of the node.
+
 ## What a character does not know
 
-🚧 By default a character reads every entry the session can see. A lorebook author can mark an entry **not common knowledge**. A genre can then keep that entry from a character who is not tied to it. It is opt-in: place `core:query/unknown-entries@1` and wire its `exclusions` into the eligibility check. Place nothing and nothing changes.
+🚧 A lorebook author can mark an entry **not common knowledge**. On a character's own turn every lore read leaves such an entry out unless the character is tied to it. Nothing is placed and nothing is wired: ten reads carry a boolean param, `knownToSpeaker`, that defaults to `true` (label *Only what the speaker knows*): `world-lore`, `character-lore`, `history-entries`, `lorebook-triggers`, `lorebook-entries` (and its `withLinks`), `vector-search`, `entity-search`, `entity-link`, `relationship-search` (the link hop) and `entries-named`.
 
-```ts nocheck a fragment: the node placed, and its verdicts wired beside the lore lanes'
-.query('unknown', ($) =>
-	C.unknownEntries.v1({ scope: $.input.sessionScope, speaker: $.input.speaker }),
-)
-// ...
-.task('eligible', ($) =>
-	C.eligibility.v1({
-		candidates: $.loreLinked.candidates,
-		exclusions: [
-			$.gather.worldLore.read.exclusions,
-			$.gather.characterLore.read.exclusions,
-			$.gather.historyEntries.read.exclusions,
-			$.unknown.exclusions,
-		] as any,
-		speaker: $.input.speaker,
-	}),
-)
+To read everything in a custom pipeline, give the read a `params` slot and state the value in the pipeline's declared defaults:
+
+<!-- prelude:
+import { spec, slot } from '@serene-pub/sdk'
+import * as C from '@serene-pub/contracts'
+-->
+```ts
+spec('my:spec/reads-everything', { version: '1.0.0' })
+	.inlet('input', C.userMessage.v1())
+	.query('lore', ($) => C.worldLore.v1({ scope: $.input.sessionScope, params: slot.params() }))
+	// this step reads the whole book, whoever is speaking
+	.defaults((d) => d.params('lore', { knownToSpeaker: false }))
 ```
+
+A preset or a genre registration can switch it the same way. The app's pipeline settings show one switch for all of a pipeline's reads and set each read's own value. The key belongs in `params`, never at the top level of the node: `C.worldLore.v1({ …, knownToSpeaker: false })` is read by nothing and changes nothing.
 
 The rule, for a reply one cast member speaks on its own turn:
 
 1. An entry of any type, in any lorebook the session reads (its lorebook and its notes), is left out when it is marked not common knowledge and the speaker is not tied to it.
 2. An entry is also left out when a *kept from* tie wins for it, marked or not.
 3. The speaker is tied to an entry by any active relationship from the speaker to that entry. It must read on the reply's line at the reply's date and not be *kept from*. An ordinary tie ("member of → The Guild") counts. So do *was told*, *knows* and *has been there*.
-4. When a knowing tie and a *kept from* tie both read, the later date wins. On the same date, the nearer line wins. Then *kept from* wins. Undated ties count as earliest. With the lorebook's Timeline off, dates play no part.
-5. Knowledge ties are left out of the relationship graph, tie ranking and the ties in the prompt.
+4. A tie the lorebook's owner set by hand (*Knows* or *Kept from*, undated and on every line) always wins for its member and entry; of two, the nearer wins (the session's notes, then the line's steps), then the newest. With no hand tie, when a knowing tie and a *kept from* tie both read, the later date wins. On the same date, the nearer line wins. Then *kept from* wins. Undated ties count as earliest. With the lorebook's Timeline off, dates play no part.
+5. The place entry the speaker stands in always counts as known, even against a *kept from* tie: the value of the location slot on the speaker's own state owner, else the session's world value, given as an entry reference or a name that matches a place entry. ⏳ With seats stored in card form (off in every shipped build since member form, S4), a seat with no card has no state owner of its own, so it stands in the session's world value.
+6. Knowledge ties are left out of the relationship graph, tie ranking and the ties in the prompt.
 
-The model is never told what a character does not know. Left-out entries are simply absent. Each carries a reason: *Not known by ‹name›.* or *Kept from ‹name›.*
+The speaker is the read's own `speaker` in-port when it is wired, else the character the run speaks as (a card-less seat as well). A run that speaks as nobody (a narrator's turn, a routine, an action, an envoy, a step writing for several characters) reads everything, and so does a card that sits in no seat.
 
-The receipt says how many entries were left out and why, for example *3 entries left out: not known by ‹name›*. When no lorebook the session reads marks anything and nobody is kept from anything, it says so and reads nothing more. On a narrator's turn it says *Reads everything: not one cast member's turn*.
+The host drops the entries at the source, before any mechanism sees them: an unknown entry neither triggers nor is scanned in recursion, no listed link names it, a search hit with nothing left to show is withheld, and pinned entries are dropped too. The model is never told what a character does not know. The lore tools a model calls during a reply (`search_entries`, `get_entry`, `read_summary`) read through the same host read and leave out the same entries.
 
-A narrator's turn, an envoy's and a step writing for several characters read everything. Leave `speaker` unwired, or wire it to a seat with no cast member, and the node leaves nothing out.
+Each read's receipt says how many entries were left out and why, for example *3 entries left out: not known by ‹name›*. When no lorebook the session reads marks anything and nobody is kept from anything, it says so. On a narrator's turn it says *Reads everything: not one cast member's turn*.
 
-Limits:
+Not covered: `turn-plan@1`'s `locationPassage` (prose for the room the party are heading into); `relationships-known@1` and `-perspectives@1`, which carry cast-to-cast ties only; `mention-spans@1`; session history, earlier scenes and recalled lines, which are not judged for knowledge (what a character was there for, above, is a separate rule); entry names carried by state values (an item in an inventory, a location, what lies in a place), which print by name in `{{stateSummary}}`, `{{location}}` and a template's `{{state.*}}`, unjudged; and a card-less seat's calls to the lore tools, which read everything.
 
-- The scene's place listing (read for the template with `withLinks`) does not pass eligibility. A marked place the speaker stands in, or a marked way out of it, still reaches the prompt.
-- A link names its far end. An entry that is kept and linked to a left-out entry still carries that entry's name and the link's wording, through the relationships read's link hop and through `withLinks`.
-- `lorebook-triggers@1` is not filtered.
-- The node is not optional. If it fails, the step fails, so a filter that failed never lets what it filters through.
+A narrator's turn, an envoy's and a step writing for several characters read everything. Leave `speaker` unwired, or wire it to a seat with no cast member, and the read leaves nothing out.
 
-`validate()` warns when the node's `exclusions` reach no eligibility check, because nothing would be left out. This node is not `core:query/relationships-known@1`, which is the speaker's relationships as the prompt reads them.
+### 🚧 Noting that a character came to know an entry
+
+`core:outlet/note-entry-knowledge@1` (`C.noteEntryKnowledge`, label *Note who knows an entry*) states that one cast member came to know one lorebook entry in play, or no longer does. No shipped genre or preset places it; it is here for a pipeline of your own. It takes `member` and `entry` (one of each per write: place it inside an `each` clause, whose `max` is mandatory, to note many) and two params: `knowledgeKind`, *How they came to know it* (*Was told* or *Has been there*, default *Was told*: play's two kinds, never the hand kinds *Knows* and *Kept from*), and `end`, *No longer knows it*.
+
+- It writes nothing, and says so in its record, when the lorebook's owner set a hand tie (*Knows* or *Kept from*) for that member and entry. A repeat of a tie already standing writes nothing either.
+- `end: true` ends only the ties play wrote (both kinds) and only those on the session's own line or in its notes. A hand tie stays.
+- Where it lands: on a lorebook the session's owner owns, with the lore write mode on **Full**, in the lorebook, on the session's line, dated at the session's story date. Otherwise it lands in the session's notes and is offered in Apply to the lorebook's owner (a tie on an entry born in the notes goes with that entry).
+- Back and a swipe take it back with the reply that wrote it.
+- It never sets or clears an entry's **not common knowledge** mark. No outlet writes the mark: that is the lorebook owner's choice.
+
+Three recipes. Each is a spec fragment, not a script: place it in a routine of your own. A routine that runs after a reply speaks as nobody, so `entries-named@1` reads everything there; on a character's own turn `knownToSpeaker` would apply. No node lists the people who were in a scene, or the cast as a list of member references, so each recipe uses one small script step for that (pasted in **Admin › Scripts**, type **Transform data**, and added to the step's scripts). The seated characters are the cast here; a player's seat is not in this list.
+
+**Told in the scene.** After a reply, every seated character comes to know the entries the recent lines name.
+
+<!-- prelude:
+import { spec, slot, ITEM } from '@serene-pub/sdk'
+import * as C from '@serene-pub/contracts'
+-->
+```ts
+spec('my:spec/told-in-the-scene', { version: '1.0.0' })
+	.inlet('input', C.routine.v1())
+	.query('history', ($) =>
+		C.sessionHistory.v1({ scope: $.input.sessionScope, params: slot.params() }),
+	)
+	.query('named', ($) =>
+		C.entriesNamed.v1({
+			scope: $.input.sessionScope,
+			messages: $.history.messages,
+			params: slot.params(),
+		}),
+	)
+	.query('cast', ($) => C.sessionCast.v1({ scope: $.input.sessionScope }))
+	// a script step turns the cast into a list of member references
+	.task('members', ($) => C.runScript.v1({ input: $.cast.main as any }))
+	.each('who', { over: ($) => $.members.main, max: 12 }, (m) =>
+		m
+			.task('member', ($) =>
+				C.joinText.v1({ items: [$[ITEM]] as any, params: slot.params() }),
+			)
+			.each('what', { over: ($) => $.named.ids, max: 8 }, (e) =>
+				e.outlet('note', ($) =>
+					C.noteEntryKnowledge.v1({
+						member: $.who.item.member.text,
+						entry: $[ITEM],
+						params: slot.params(),
+					}),
+				),
+			),
+	)
+	.defaults((d) =>
+		d
+			.params('who.item.member', { path: '', separator: '' })
+			.params('who.item.what.item.note', { knowledgeKind: 'was_told' }),
+	)
+```
+
+`members` takes:
+
+```js
+return (value.sessionCharacters ?? []).filter((s) => s.enabled && !s.removedAt && s.ref).map((s) => s.ref)
+```
+
+**Has been there.** When a scene closes at a place, the cast comes to know that place's entry. The `scene-closed` event carries only the scene and its line, so the fragment reads the place itself (the location slot, off the session's state) and the cast itself. The inlet's `suits` names that event. 🚧 Programme 1.6 will ship this in core later; until then it is a recipe.
+
+<!-- prelude:
+import { spec, slot, ITEM, coreEvents } from '@serene-pub/sdk'
+import * as C from '@serene-pub/contracts'
+-->
+```ts
+spec('my:spec/has-been-there', { version: '1.0.0' })
+	.inlet('input', C.routine.v1(), { suits: [coreEvents.sceneClosed] })
+	.query('state', ($) => C.sessionState.v1({ scope: $.input.sessionScope }))
+	.query('cast', ($) => C.sessionCast.v1({ scope: $.input.sessionScope }))
+	// two script steps: the place's value off the state, and the cast as a list of member references
+	.task('place', ($) => C.runScript.v1({ input: $.state.state as any }))
+	.task('members', ($) => C.runScript.v1({ input: $.cast.main as any }))
+	.each('who', { over: ($) => $.members.main, max: 12 }, (m) =>
+		m.outlet('note', ($) =>
+			C.noteEntryKnowledge.v1({
+				member: $[ITEM],
+				entry: $.place.main,
+				params: slot.params(),
+			}),
+		),
+	)
+	.defaults((d) => d.params('who.item.note', { knowledgeKind: 'has_been_there' }))
+```
+
+`place` takes `return value?.world?.location ?? null`. A place the lorebook has no entry for (or two answer to) is refused and says so in the record.
+
+**A model decides.** ⚠ This costs one model call per run. A judge picks which of the named entries the reply actually revealed, and only those are noted. The preset's template for `prompt` ends with `{{turnDirection}}` (the brief). The judge answers `{ "revealed": [entry ids] }`; `members` is the first recipe's script.
+
+<!-- prelude:
+import { spec, slot, ITEM } from '@serene-pub/sdk'
+import * as C from '@serene-pub/contracts'
+-->
+```ts
+spec('my:spec/told-what-was-revealed', { version: '1.0.0' })
+	.inlet('input', C.routine.v1())
+	.query('history', ($) =>
+		C.sessionHistory.v1({ scope: $.input.sessionScope, params: slot.params() }),
+	)
+	.query('named', ($) =>
+		C.entriesNamed.v1({
+			scope: $.input.sessionScope,
+			messages: $.history.messages,
+			params: slot.params(),
+		}),
+	)
+	.query('cast', ($) => C.sessionCast.v1({ scope: $.input.sessionScope }))
+	// a script step writes the question as text: the named entries, "which did the reply reveal?"
+	.task('brief', ($) => C.runScript.v1({ input: $.named.main as any }))
+	.task('briefText', ($) =>
+		C.joinText.v1({ items: [$.brief.main] as any, params: slot.params() }),
+	)
+	.task('context', ($) =>
+		C.buildTemplateContext.v1({
+			cast: $.cast.cast,
+			turnDirection: $.briefText.text,
+			prompts: slot.prompts(),
+			variables: slot.variables(),
+		}),
+	)
+	.task('prompt', ($) =>
+		C.assemble.v2({
+			messages: $.history.messages,
+			templateContext: $.context.templateContext,
+			template: slot.template(),
+			connection: slot.connectionOf('judge'),
+		}),
+	)
+	// the one model call: { revealed: [entry ids] }
+	.oracle('judge', ($) =>
+		C.generateJson.v1({
+			context: $.prompt.context,
+			schema: {
+				type: 'object',
+				properties: { revealed: { type: 'array', items: { type: 'integer' } } },
+				required: ['revealed'],
+			} as any,
+			connection: slot.connection(),
+			sampling: slot.sampling(),
+			params: slot.params(),
+		}),
+	)
+	.task('members', ($) => C.runScript.v1({ input: $.cast.main as any }))
+	.each('who', { over: ($) => $.members.main, max: 12 }, (m) =>
+		m
+			.task('member', ($) =>
+				C.joinText.v1({ items: [$[ITEM]] as any, params: slot.params() }),
+			)
+			.each('what', { over: ($) => $.judge.items, max: 8 }, (e) =>
+				e.outlet('note', ($) =>
+					C.noteEntryKnowledge.v1({
+						member: $.who.item.member.text,
+						entry: $[ITEM],
+						params: slot.params(),
+					}),
+				),
+			),
+	)
+	.defaults((d) =>
+		d
+			.params('briefText', { path: 'brief', separator: '' })
+			.params('judge', { path: 'revealed' })
+			.params('who.item.member', { path: '', separator: '' })
+			.params('who.item.what.item.note', { knowledgeKind: 'was_told' }),
+	)
+```
+
+`brief` takes:
+
+```js
+const list = (value ?? []).map((e) => `${e.entryId}: ${e.name}`).join('\n')
+return { brief: `Which of these entries did the last lines reveal to the people there? Answer { "revealed": [ids] }: only what was said or shown.\n${list}` }
+```
 
 ## Presets: changes on the genre's defaults
 
@@ -553,7 +741,7 @@ default preset.
 
 🚧 A preset's timeline default is `defaults: { timeline: false }` or `true`: whether a new
 session's lorebook starts with a timeline when the session starts on its own notes. Leave it out
-and the genre's default applies. A genre's timeline mandate refuses `false` when the preset is
+and the notes start without a timeline, unless the genre has the timeline mandate. A genre's timeline mandate refuses `false` when the preset is
 declared. It only picks the default for a new lorebook; the lorebook decides whether story time
 moves.
 

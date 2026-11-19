@@ -55,6 +55,24 @@ export interface SessionSettingsV1 {
 	playerLabel?: string
 	scenario: string | null
 	lorebookId: number | null
+	/**
+	 * 🚧 Whether the lorebook that governs this session keeps a **timeline**
+	 * (its Timeline switch): the attached lorebook's, else the session's own
+	 * notes'. Resolved once per run, like the rest of the document.
+	 *
+	 * It holds for the session's life (a session keeps the lorebook it
+	 * started with) except when that lorebook's owner flips the switch; the
+	 * next run reads the new value.
+	 *
+	 * `false`: the session's story time does not move and a pipeline writes
+	 * nothing dated to the lorebook (each outlet refuses or writes undated, as
+	 * its contract says).
+	 * `true`: the lorebook keeps time — but the story's present (and so
+	 * `core:var/current-date@1`) may still be absent: a lorebook line with no
+	 * story clock and no dated history entry has none, and a session on it
+	 * writes its optionally dated rows undated.
+	 */
+	timeline: boolean
 	tags: string[]
 	channels: string[]
 	/** What core:query/session-cast@1 publishes, envoys included. Not candidates: nothing here has been pooled. */

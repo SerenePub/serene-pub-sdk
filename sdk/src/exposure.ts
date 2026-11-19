@@ -125,10 +125,49 @@ export const isModelPlumbing = (key: string, decl?: Pick<FieldDecl, 'from'>): bo
 	MODEL_PLUMBING.includes(key) ||
 	(typeof decl?.from === 'string' && decl.from.startsWith('connection.'))
 
+/** The keys that name a context template or a variable layout: ignored with a warning, never refused (G7, 2026-11-16). */
+const TEMPLATE_KEYS: readonly string[] = ['template', 'templates', 'variables']
+
+const isConnectionSourced = (d: Pick<FieldDecl, 'from'>): boolean =>
+	typeof d.from === 'string' && d.from.startsWith('connection.')
+
+/**
+ * Every place a schema exposes a context template or a variable template to
+ * the owner (`reach: 'owner'`): by the slot's kind when the schema belongs to
+ * a `template` or `variables` slot (any field in it, whatever its key), else
+ * by the key (`template`, `templates`, `variables`). Templates are an
+ * administrator's: the exposure is ignored — the declaration stays, core
+ * never shows it — and each is a warning sentence, never a refusal (owner
+ * ruling G7, 2026-11-16). Connections, sampling and loadouts are still
+ * `exposureFindings`' refusals.
+ * @experimental
+ * @ruling G7
+ */
+export function templateExposureWarnings(
+	schema: Readonly<Record<string, FieldDecl>> | undefined,
+	at = 'fields',
+	slotKind?: string,
+): string[] {
+	const out: string[] = []
+	const byKind = slotKind === 'template' || slotKind === 'variables'
+	for (const [key, d] of Object.entries(schema ?? {})) {
+		if (!d || typeof d !== 'object') continue
+		if (d.reach === 'owner' && (byKind || (TEMPLATE_KEYS.includes(key) && !isConnectionSourced(d))))
+			out.push(
+				`${at}.${key} exposes a context or variable template to the owner (reach: 'owner') — templates are an ` +
+					`administrator's, so the exposure was ignored and the setting stays administrator-only; drop the reach`,
+			)
+		if (d.type === 'object' && d.fields)
+			out.push(...templateExposureWarnings(d.fields, `${at}.${key}`, slotKind))
+	}
+	return out
+}
+
 /**
  * Every exposure fault in a schema: model plumbing declared `reach: 'owner'`
  * (never — ruled 10-12), an unknown reach, a `fixedAtStart` that is not
- * `true`. As sentences that say what to do instead.
+ * `true`. As sentences that say what to do instead. A template or variables
+ * exposure is not one: it is `templateExposureWarnings`' (G7).
  * @experimental
  * @ruling R1, R32
  */
@@ -141,7 +180,7 @@ export function exposureFindings(
 		if (!d || typeof d !== 'object') continue
 		if (d.reach !== undefined && d.reach !== 'admin' && d.reach !== 'owner')
 			out.push(`${at}.${key}.reach: 'admin' or 'owner' — not ${JSON.stringify(d.reach)}`)
-		if (d.reach === 'owner' && isModelPlumbing(key, d))
+		if (d.reach === 'owner' && isModelPlumbing(key, d) && !(TEMPLATE_KEYS.includes(key) && !isConnectionSourced(d)))
 			out.push(
 				`${at}.${key} is model plumbing (the connection, sampling, loadout, prompts or templates a step ` +
 					`runs on) and declares reach: 'owner' — plumbing is an administrator's, never a member's; drop the reach`,

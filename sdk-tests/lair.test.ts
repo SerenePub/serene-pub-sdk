@@ -221,7 +221,6 @@ const lairBindings = (json: unknown, over: Bindings = {}): Bindings =>
 			return ok({ main: band(key), hits: band(key) })
 		},
 		'core:query/history-entries@1': async () => ok({ main: band('hist'), hits: band('hist') }),
-		'core:query/unknown-entries@1': async () => ok({ main: [], exclusions: [] }),
 		'core:query/session-cast@1': async () => ok({ main: CAST, cast: CAST }),
 		'core:query/session-state@1': async () =>
 			ok({
@@ -790,7 +789,8 @@ const PUBLISHED: Record<string, string> = {
 	// Moved 2026-10-28 (speech build, lane D; pinned by lane V): the speech tail closes the delver branch — `cue`, then the `readAloud` junction (make/play: speak → attach {replace}). Proven: those five nodes, their edges and the clause removed (later positions shifted back) hash to the old pin. (was 'c4fe814f1e089')
 	// Moved 2026-10-29 (speech follow-ups A3): the speech tail leaves the delver branch — replies are spoken by their own run. Back to the pre-tail pin (the baseline run with the tail pinned '73fa4f3b363fb'; removing it returns exactly this). (was '73fa4f3b363fb')
 	// Moved 2026-11-15 (time-t6f): the delver voice places `unknownEntries` (`core:query/unknown-entries@1`) and wires its exclusions into its `eligible`. (was 'c4fe814f1e089')
-	'core:spec/lair-reply': '14fa075cce73ab',
+	// Moved 2026-11-16 (kn-2a): the delver voice no longer places `unknownEntries`; its lore reads leave out what the delver does not know by default (`knownToSpeaker`). Proven: back to exactly the pre-time-t6f pin. (was '14fa075cce73ab')
+	'core:spec/lair-reply': 'c4fe814f1e089',
 	'core:spec/lair-welcome': '1bf873c4b48d0b',
 	// Genres GM (2026-10-23): *Keep the books* (G0), the one change grammar (G1, S1), the lift and its step retired (GM). (was '123fac28db816a')
 	// Repair 1 (2026-10-23): its `ruleset-resolve` step(s) name the params slot — the `emits` switch is read. (was '13f43d1c42809')

@@ -11,7 +11,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { getRuleset, rulesetSections, validate } from '@serene-pub/sdk'
+import { getRuleset, rulesetSections, STORY_CALENDAR_PRESETS, storyDayIndex, validate } from '@serene-pub/sdk'
 import * as cat from '../core-catalog/src/index.js'
 
 const specById = (id: string) => cat.CORE_SPECS.find((x) => x.slug === id)!.build() as any
@@ -414,7 +414,7 @@ test('books: the world from the lorebook, the story so far from the journal, the
 	assert.match(b.brief, /Time: Day 1, 08:00\./)
 	const now = runScript(cat.DUNGEON_CRAWLER_BOOKS_SCRIPT, {
 		session: session({ [K.progress]: PROGRESS }), state: state(undefined, { 'crawl-time': '1-02-09 12:00' }), story, places: PLACES,
-		cast: { storyTime: { now: { year: 1, month: 1, day: 3, hour: 16, minute: 30 } } },
+		cast: { storyTime: { now: { year: 1, month: 1, day: 3, hour: 16, minute: 30 }, sessionStart: { year: 1, month: 1, day: 1 } } },
 	})
 	assert.equal(now.clockBase, '1-01-03 16:30')
 	assert.match(now.brief, /Time: Day 3, 16:30\./)
@@ -427,6 +427,36 @@ test('books: the world from the lorebook, the story so far from the journal, the
 	const bare = runScript(cat.DUNGEON_CRAWLER_BOOKS_SCRIPT, { session: session({ [K.progress]: PROGRESS }), state: state(), story })
 	assert.doesNotMatch(bare.crib, /Places:/)
 	assert.deepEqual(bare.owners, ['session:7', 'player-seat:4'])
+})
+
+test("books: the crawl's Day N counts through the calendar — a leap day, a book's own months, no calendar, no session start", () => {
+	const at = (now: Record<string, number>, calendar: unknown, sessionStart: unknown = { year: 2028, month: 2, day: 28 }) =>
+		runScript(cat.DUNGEON_CRAWLER_BOOKS_SCRIPT, {
+			session: session({ [K.progress]: PROGRESS }), state: state(), story, places: PLACES,
+			cast: { storyTime: { now: { hour: 8, minute: 0, ...now }, sessionStart, calendar } },
+		}).brief as string
+	const real = STORY_CALENDAR_PRESETS.find((p) => p.id === 'real-calendar')!.calendar
+	// 2028-02-28 → Day 1, 29 Feb → Day 2, 1 Mar → Day 3 (the leap day is a day).
+	assert.match(at({ year: 2028, month: 2, day: 28 }, real), /Time: Day 1, 08:00\./)
+	assert.match(at({ year: 2028, month: 2, day: 29 }, real), /Time: Day 2, 08:00\./)
+	assert.match(at({ year: 2028, month: 3, day: 1 }, real), /Time: Day 3, 08:00\./)
+	// A year later (2029-02-28) is 366 days on: the leap day is in the span.
+	assert.match(at({ year: 2029, month: 2, day: 28 }, real), /Time: Day 367, 08:00\./)
+	// A book with its own calendar: 20-day months, a month end rolls over.
+	const own = { months: [{ name: 'A', days: 20 }, { name: 'B', days: 20 }] }
+	assert.match(at({ year: 1, month: 1, day: 20 }, own, { year: 1, month: 1, day: 19 }), /Time: Day 2, 08:00\./)
+	assert.match(at({ year: 1, month: 2, day: 1 }, own, { year: 1, month: 1, day: 19 }), /Time: Day 3, 08:00\./)
+	// No calendar: today's arithmetic, the pinned line.
+	assert.match(at({ year: 1, month: 1, day: 3 }, null, { year: 1, month: 1, day: 1 }), /Time: Day 3, 08:00\./)
+	// `sessionStart: null` (nothing stamped): the label counts from the current clock.
+	assert.match(at({ year: 2028, month: 3, day: 1 }, real, null), /Time: Day 1, 08:00\./)
+	assert.deepEqual(
+		runScript(cat.DUNGEON_CRAWLER_BOOKS_SCRIPT, {
+			session: session({ [K.progress]: PROGRESS }), state: state(), story, places: PLACES,
+			cast: { storyTime: { now: { year: 2028, month: 3, day: 1, hour: 8, minute: 0 }, sessionStart: null, calendar: real } },
+		}).clockCalendar,
+		real,
+	)
 })
 
 test('books: an older session — its world document read for the bookkeeping only, its places never', () => {
@@ -835,7 +865,7 @@ test("rest: full health (the seat's own max), the taken-out back up, eight hours
 	const out = runScript(cat.DUNGEON_CRAWLER_REST_SCRIPT, {
 		session: session({ [K.progress]: { ...PROGRESS, fates: { 'player-seat:4': 'taken-out' } } }),
 		state: state({ hp: 0, fate: 'taken-out' }),
-		cast: { storyTime: { now: { year: 1, month: 1, day: 31, hour: 20, minute: 0 } } },
+		cast: { storyTime: { now: { year: 1, month: 1, day: 31, hour: 20, minute: 0 }, sessionStart: { year: 1, month: 1, day: 1 } } },
 		ruleset: VI_IN,
 	})
 	assert.deepEqual(out.changes, [
@@ -855,7 +885,7 @@ test("rest: full health (the seat's own max), the taken-out back up, eight hours
 	// 🚧 After the rules' Rest (S3): the rest they raised, by its id.
 	const short = runScript(cat.DUNGEON_CRAWLER_REST_SCRIPT, {
 		session: session({ [K.progress]: PROGRESS }), state: state(), ruleset: VI_IN,
-		cast: { storyTime: { now: { year: 1, month: 1, day: 31, hour: 20, minute: 0 } } },
+		cast: { storyTime: { now: { year: 1, month: 1, day: 31, hour: 20, minute: 0 }, sessionStart: { year: 1, month: 1, day: 1 } } },
 		cause: { values: { owner: 'player-seat:4', rest: 'short' } },
 	})
 	assert.deepEqual(short.elapsed, { minutes: 60 })
@@ -1114,4 +1144,69 @@ test('🚧 the crib reads progress.fallen, and the people listing leaves out a f
 	assert.deepEqual(b.people.map((p: any) => p.name), ['Moss', 'Ila'])
 	assert.match(b.crib, /People:\n- Moss: A ferryman\.\n- Ila: A priestess\./)
 	assert.doesNotMatch(b.crib, /Here lies Bram/)
+})
+
+/* ── The script's calendar arithmetic against the SDK's ────────────────── */
+
+/** The story preamble's own functions (`calendarDay`, `addMinutes`, `clockLabel`), as the scripts run them. */
+// eslint-disable-next-line no-new-func
+const prelude = new Function(
+	'value',
+	`${cat.DUNGEON_CRAWLER_STORY_PREAMBLE}\nreturn { calendarDay: calendarDay, addMinutes: addMinutes, clockLabel: clockLabel };`,
+)(null) as {
+	calendarDay: (y: number, mo: number, d: number, cal: unknown) => number
+	addMinutes: (clock: string, minutes: number, cal?: unknown) => string | null
+	clockLabel: (clock: string, start: string, cal?: unknown) => string
+}
+const realCalendar = STORY_CALENDAR_PRESETS.find((p) => p.id === 'real-calendar')!.calendar
+const ownCalendar = {
+	months: [{ name: 'A', days: 20 }, { name: 'B', days: 30 }, { name: 'C', days: 25 }],
+	leap: { every: 3, month: 2, skipEvery: 9, keepEvery: 27 },
+}
+
+test('story script: calendarDay counts days the way the SDK\'s storyDayIndex does', () => {
+	const check = (cal: any, years: number[]) => {
+		for (const year of years) {
+			const last = cal.months.length
+			const probes = [[1, 1], [last, cal.months[last - 1].days], ...cal.months.flatMap((m: any, i: number) => [[i + 1, 1], [i + 1, m.days]])]
+			if (cal.leap) probes.push([cal.leap.month, cal.months[cal.leap.month - 1].days + 1])
+			for (const [month, day] of probes) {
+				const want = storyDayIndex({ year, month, day }, cal)
+				if (want === null) continue // the leap day of a year that has none
+				assert.equal(prelude.calendarDay(year, month, day, cal), want, `${year}-${month}-${day}`)
+			}
+		}
+	}
+	const range = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, i) => a + i)
+	check(realCalendar, range(1896, 2104)) // incl. 1900, 2000, 2100
+	check(realCalendar, range(-10, 10)) // a negative year span
+	check(ownCalendar, range(-30, 60)) // skipEvery / keepEvery on its own months
+})
+
+test('story script: addMinutes rolls months through the calendar — a leap day, a custom calendar, the fallback', () => {
+	// Real calendar: 2028 has a 29 Feb, 2029 and 2100 do not.
+	assert.equal(prelude.addMinutes('2028-02-28 20:00', 600, realCalendar), '2028-02-29 06:00')
+	assert.equal(prelude.addMinutes('2028-02-29 20:00', 600, realCalendar), '2028-03-01 06:00')
+	assert.equal(prelude.addMinutes('2029-02-28 20:00', 600, realCalendar), '2029-03-01 06:00')
+	assert.equal(prelude.addMinutes('2100-02-28 20:00', 600, realCalendar), '2100-03-01 06:00')
+	assert.equal(prelude.addMinutes('2000-02-28 20:00', 600, realCalendar), '2000-02-29 06:00')
+	assert.equal(prelude.addMinutes('2028-12-31 20:00', 600, realCalendar), '2029-01-01 06:00')
+	// A custom calendar: three months of 20, 30 and 25 days (+1 leap day in B in year 3).
+	assert.equal(prelude.addMinutes('1-01-20 20:00', 600, ownCalendar), '1-02-01 06:00')
+	assert.equal(prelude.addMinutes('1-02-30 20:00', 600, ownCalendar), '1-03-01 06:00')
+	assert.equal(prelude.addMinutes('3-02-30 20:00', 600, ownCalendar), '3-02-31 06:00')
+	assert.equal(prelude.addMinutes('3-03-25 20:00', 600, ownCalendar), '4-01-01 06:00')
+	// No calendar (a free-form book): the fixed month lengths, as before.
+	assert.equal(prelude.addMinutes('2028-02-28 20:00', 600), '2028-03-01 06:00')
+	assert.equal(prelude.addMinutes('2028-02-28 20:00', 600, null), '2028-03-01 06:00')
+	// The pinned Dungeon Crawler line.
+	const start = '1-01-01 08:00'
+	assert.equal(
+		`${prelude.clockLabel(start, start)} \u2192 ${prelude.clockLabel(prelude.addMinutes(start, 480)!, start)}.`,
+		'Day 1, 08:00 \u2192 Day 1, 16:00.',
+	)
+	// A rest across the leap day reads Day 1 → Day 2 → Day 3 on the real calendar.
+	const night = '2028-02-28 20:00'
+	assert.equal(prelude.clockLabel(prelude.addMinutes(night, 600, realCalendar)!, night, realCalendar), 'Day 2, 06:00')
+	assert.equal(prelude.clockLabel(prelude.addMinutes(night, 600 + 1440, realCalendar)!, night, realCalendar), 'Day 3, 06:00')
 })

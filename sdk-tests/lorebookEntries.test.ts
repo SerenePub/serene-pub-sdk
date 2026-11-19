@@ -79,9 +79,13 @@ test('it is not optional — an empty book and a failed read must not be one val
 	assert.equal((getDefinition('core:query/world-lore@1') as any).optional, true)
 })
 
-test('four parameters, and the ceiling is declared as well as enforced', () => {
+test('six parameters, and the ceiling is declared as well as enforced', () => {
 	const schema = decl().slots.params.schema
-	assert.deepEqual(Object.keys(schema).sort(), ['entryTypes', 'limit', 'name', 'withLinks'])
+	assert.deepEqual(Object.keys(schema).sort(), ['entryTypes', 'knownToSpeaker', 'limit', 'name', 'speakerInCast', 'withLinks'])
+
+	// On unless a spec switches it off: the listing leaves out what the speaker does not know.
+	assert.equal(schema.knownToSpeaker.type, 'boolean')
+	assert.equal(schema.knownToSpeaker.default, true)
 
 	// Open by construction: an install with a plugin entry type has more ids
 	// than core's three, and an enum frozen into the content hash could not grow.

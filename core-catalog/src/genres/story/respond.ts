@@ -753,15 +753,6 @@ export const storyRespondSpec = () => {
 					 */
 					.chain('presences', (c) =>
 						c.query('read', ($) => C.castPresences.v1({ scope: $.input.sessionScope })),
-					)
-					/**
-					 * The entries this speaker does not know, for `eligible`. A
-					 * turn whose speaker is no cast member reads everything.
-					 */
-					.chain('unknownEntries', (c) =>
-						c.query('read', ($) =>
-							C.unknownEntries.v1({ scope: $.input.sessionScope, speaker: $.input.speaker }),
-						),
 					),
 			)
 			/**
@@ -1016,7 +1007,6 @@ export const storyRespondSpec = () => {
 									$.gather.worldLore.read.exclusions,
 									$.gather.characterLore.read.exclusions,
 									$.gather.historyEntries.read.exclusions,
-									$.gather.unknownEntries.read.exclusions,
 								] as any,
 								speaker: $.input.speaker,
 								presences: $.gather.presences.read.main,

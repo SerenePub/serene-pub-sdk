@@ -243,7 +243,6 @@ export const historyEntryType = describeEntryType({
 			type: "integer",
 			label: { en: "Year" },
 			description: { en: "The story year this happened in." },
-			default: 1,
 			required: true,
 			queryable: true,
 			sortable: true,

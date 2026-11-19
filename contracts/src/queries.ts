@@ -339,6 +339,10 @@ export const sessionHistory = pin(
 				 * a literal in the node's config (as `generating` on the reply
 				 * outlets); a `params` field would put a structural fact of the
 				 * document in the panel as a knob.
+				 *
+				 * ⏳ transitional: superseded for scenes and days by the
+				 * `speakerInCast` param; kept because a pipeline of a user's own
+				 * may wire it.
 				 * @experimental
 				 */
 				firsthandFor: S.rowIds,
@@ -348,6 +352,10 @@ export const sessionHistory = pin(
 				 * `stat-trail@1`'s `slotId`), that rule 2 of `firsthandFor`
 				 * compares. Read only with `firsthandFor`; unwired, the rule is
 				 * by scene alone. Same ⚠ as `firsthandFor`.
+				 *
+				 * ⏳ transitional: superseded for scenes and days by the
+				 * `speakerInCast` param; kept because a pipeline of a user's own
+				 * may wire it.
 				 * @experimental
 				 */
 				firsthandBy: S.text,
@@ -689,6 +697,18 @@ const bandIntentFieldsOf = <B extends keyof typeof LORE_BANDS>(band: B) => {
 	}
 }
 
+/**
+ * 🚧 (wt-1b-fix2, 2026-11-17; name provisional) The `speakerInCast` param as
+ * every read that can hand a run a history entry declares it: the same boolean,
+ * default on, the same label; only the sentence under it fits the read.
+ */
+const speakerInCastParam = (description: string) => ({
+	type: 'boolean' as const,
+	default: true,
+	label: { en: 'Only scenes the speaker was in' },
+	description,
+})
+
 /** @public */
 export const lorebookTriggers = pin(
 	describeQueryDefinition({
@@ -842,6 +862,33 @@ export const lorebookTriggers = pin(
 					lexicalScoring: LEXICAL_SCORING,
 					trigramFolding: TRIGRAM_FOLDING,
 					titleWeight: TITLE_WEIGHT,
+					/**
+					 * 🚧 (kn-2a, 2026-11-16; name provisional) An entry marked *not common
+					 * knowledge* is left out unless the speaker has a knowledge tie to it (any active
+					 * tie from its cast binding that reads on the reply's line at the reply's date and
+					 * is not *kept from*) or it is the place the speaker stands in; an entry a *kept
+					 * from* tie wins for is left out, marked or not. The speaker is this read's own
+					 * `speaker` in-port when wired, else the character the run speaks as (`scope`); a
+					 * run that speaks as nobody (a narrator's turn, a routine, an action, an envoy, a
+					 * step writing for several characters) has no speaker and the read returns
+					 * everything. `false` turns it off for this node.
+					 */
+					knownToSpeaker: {
+						type: 'boolean',
+						default: true,
+						label: { en: 'Only what the speaker knows' },
+						description:
+							'Leaves out the entries the speaking character does not know (marked not common knowledge with no knowledge tie to it, or kept from it; the place it stands in always counts as known), and does nothing on a turn no single character speaks, such as the narrator’s.',
+					},
+					/**
+					 * 🚧 (wt-1b-fix2, 2026-11-17; name provisional) The same switch as on `history-entries@1`: the
+					 * host's lore read judges every history day against the stored cast of the scenes compiled
+					 * into it, for the read that asked, so a pipeline that turns it off must turn it off on every
+					 * read. `false` turns it off for this node.
+					 */
+					speakerInCast: speakerInCastParam(
+						'Shows a history day the speaking character missed part of as the summaries of the scenes whose cast lists it, and leaves out one it was in none of, among the entries these keywords bring in, and does nothing on a turn no single character speaks, such as the narrator’s.',
+					),
 				},
 			},
 		},
@@ -1049,6 +1096,33 @@ const loreSlots = (band: { label: string; noun: string }, defaults: { share: num
 			// the owner it is all the panel shows.
 			...bandIntentFields(band, defaults),
 			...loreScanFields(),
+			/**
+			 * 🚧 (kn-2a, 2026-11-16; name provisional) An entry marked *not common
+			 * knowledge* is left out unless the speaker has a knowledge tie to it (any active
+			 * tie from its cast binding that reads on the reply's line at the reply's date and
+			 * is not *kept from*) or it is the place the speaker stands in; an entry a *kept
+			 * from* tie wins for is left out, marked or not. The speaker is this read's own
+			 * `speaker` in-port when wired, else the character the run speaks as (`scope`); a
+			 * run that speaks as nobody (a narrator's turn, a routine, an action, an envoy, a
+			 * step writing for several characters) has no speaker and the read returns
+			 * everything. `false` turns it off for this node.
+			 */
+			knownToSpeaker: {
+				type: 'boolean' as const,
+				default: true,
+				label: { en: 'Only what the speaker knows' },
+				description:
+					'Leaves out the entries the speaking character does not know (marked not common knowledge with no knowledge tie to it, or kept from it; the place it stands in always counts as known), and does nothing on a turn no single character speaks, such as the narrator’s.',
+			},
+			/**
+			 * 🚧 (wt-1b-fix2, 2026-11-17; name provisional) The same switch as on `history-entries@1`: the
+			 * host's lore read judges every history day against the stored cast of the scenes compiled
+			 * into it, for the read that asked, so a pipeline that turns it off must turn it off on every
+			 * read. `false` turns it off for this node.
+			 */
+			speakerInCast: speakerInCastParam(
+				'Shows a history day the speaking character missed part of as the summaries of the scenes whose cast lists it, and leaves out one it was in none of, among the entries this lane reads, and does nothing on a turn no single character speaks, such as the narrator’s.',
+			),
 		},
 	},
 })
@@ -1171,7 +1245,21 @@ export const characterLore = pin(
  *
  * Same retrieval as its two siblings: one scan, one filter.
  *
- * 🚧 Opting in to the firsthand option is wiring `firsthandFor`.
+ * 🚧 Opting in to the firsthand option is wiring `firsthandFor` (⏳ transitional,
+ * see `speakerInCast`).
+ *
+ * 🚧 `speakerInCast` (param, on by default; name provisional): for a compiled
+ * day, if the speaker is in the stored cast (`scene_characters`, role
+ * participant) of every scene of this session compiled into it, the day's own
+ * text; if it misses any, the summaries of the scenes whose cast lists it, in
+ * story order, under the day's date, at most twice the day's own text in
+ * length (longer, and the day keeps them from its start and drops from the
+ * end; the first scene's summary is always whole). A day it is in none of, or
+ * whose kept scenes have no summary, is left out of the read itself. The host's
+ * lore read judges it, so it holds however the day is found. A day with none
+ * of this session's scenes is untouched. The speaker is the character the
+ * run speaks as; a run that speaks as nobody, or a card in no seat, reads
+ * everything. `false` turns it off for this node.
  * @experimental
  */
 export const historyEntries = pin(
@@ -1203,6 +1291,10 @@ export const historyEntries = pin(
 				 * `core:task/eligibility@1` marks it ineligible whichever
 				 * mechanism found it; `main` and `hits` are unchanged. Unwired,
 				 * nothing changes.
+				 *
+				 * ⏳ transitional: superseded for scenes and days by the
+				 * `speakerInCast` param; kept because a pipeline of a user's own
+				 * may wire it.
 				 * @experimental
 				 */
 				firsthandFor: S.rowIds,
@@ -1211,6 +1303,10 @@ export const historyEntries = pin(
 				 * `core:query/session-history@1`'s `firsthandBy`: the
 				 * cast-level stat rule 2 compares, read only with
 				 * `firsthandFor`.
+				 *
+				 * ⏳ transitional: superseded for scenes and days by the
+				 * `speakerInCast` param; kept because a pipeline of a user's own
+				 * may wire it.
 				 * @experimental
 				 */
 				firsthandBy: S.text,
@@ -1228,81 +1324,6 @@ export const historyEntries = pin(
 				 * same entry the author ruled out, and
 				 * `core:task/eligibility@1` marks it ineligible with this
 				 * reason instead of letting it through by the side door.
-				 */
-				exclusions: S.json,
-			},
-		},
-	}),
-)
-
-/**
- * The entries one cast member does not know — the opt-in filter for a reply
- * spoken by that member on its own turn.
- *
- * An entry of any type, in any lorebook the session reads (its lorebook and
- * its notes), is **left out** when (a) it is marked *not common knowledge* and
- * the speaker is not tied to it, or (b) a *kept from* tie wins for it, marked
- * or not. The speaker is tied to an entry by any active relationship from the
- * speaker to that entry that reads on the reply's line at the reply's date and
- * is not *kept from*: an ordinary tie counts, and so do the knowledge ties
- * *was told*, *knows* and *has been there*. When a knowing tie and a *kept
- * from* tie both read, the later date wins; on the same date, the nearer
- * line; then *kept from*. Undated ties count as earliest. With the lorebook's
- * Timeline off, dates play no part. A narrator's turn, an envoy's and a step
- * writing for several characters (no speaker) read everything. Knowledge ties
- * are left out of the relationship graph, tie ranking and the ties in the
- * prompt.
- *
- * Opting in is placing the node and wiring its `exclusions` into
- * `core:task/eligibility@1`'s `exclusions`, beside the lore lanes': the entry
- * is then blocked whichever mechanism found it (keyword, entity search, vector
- * search, pinned). Each verdict's reason is *Not known by ‹name›.* or *Kept
- * from ‹name›.*; the receipt says how many were left out and why, or *Reads
- * everything: not one cast member's turn*. Not placed, nothing changes.
- *
- * Not optional: a filter that fails must not let what it filters through.
- *
- * Limit: the scene's place listing (read for the template with `withLinks`)
- * does not pass eligibility, so a marked place the speaker stands in, or a
- * marked way out of it, still reaches the prompt; a kept entry linked to a
- * left-out one still names it (the relationships read's link hop and
- * `withLinks`); the `core:query/lorebook-triggers@1` scan is not filtered
- * either.
- *
- * ⚠ Not `core:query/relationships-known@1` (the speaker's relationships as the
- * prompt reads them).
- *
- * 🚧
- * @experimental
- */
-export const unknownEntries = pin(
-	describeQueryDefinition({
-		id: 'core:query/unknown-entries@1',
-		i18n: { name: { en: 'Entries not known' } },
-		timeoutMs: 2000,
-		ports: {
-			in: {
-				scope: S.sessionScope,
-				/**
-				 * The speaking seat — a participant reference, wired
-				 * `$.input.speaker`. Unwired, `null`, or a reference that names
-				 * no seat with a cast member (an envoy, a role, a row that does
-				 * not exist), the read leaves nothing out.
-				 */
-				speaker: S.participantRef,
-			},
-			out: {
-				/**
-				 * The entries left out, `Array<{ entryId: number; reason: string }>`,
-				 * in entry id order.
-				 */
-				main: S.json,
-				/**
-				 * The verdicts `{ source, id, reason }`, one per left-out entry
-				 * for each of the sources `worldLore`, `characterLore` and
-				 * `history`. Wire it into `core:task/eligibility@1`'s
-				 * `exclusions`, beside the lore lanes': it marks each entry
-				 * ineligible with this reason whichever mechanism found it.
 				 */
 				exclusions: S.json,
 			},
@@ -1523,12 +1544,22 @@ export const sceneSummaryDue = pin(
  * the scene's name as shown; `firstLineId` is its first line's message id.
  * Each scene also carries `openedStoryClock: { year, month, day, hour, minute } | null`:
  * the session's story clock when the scene opened (columns `opened_story_clock_*`),
- * `null` when it opened with no clock.
+ * `null` when it opened with no clock, and `null` when the lorebook keeps no
+ * timeline, whatever is stored.
  * `maxTokens` is `floor(share × budget.total)`, or `null` when `budget` is
  * unwired (then the block is not capped).
  *
  * Opt-in: wire `firsthandFor` (and `firsthandBy`) and the scenes the speaking
- * cast member was not there for are left out of `scenes`.
+ * cast member was not there for are left out of `scenes` (⏳ transitional,
+ * see `speakerInCast`).
+ *
+ * 🚧 `speakerInCast` (param, on by default; name provisional): only the scenes
+ * whose stored cast (`scene_characters`, role participant) lists the speaker
+ * are returned. An open scene is kept; a scene whose cast was never worked out
+ * (no stored cast at all) is kept; so is one whose worked-out cast lists
+ * nobody. The speaker is the character the run speaks
+ * as (`scope`); a run that speaks as nobody, or a card in no seat, reads
+ * everything. `false` turns it off for this node.
  *
  * It returns data, never rendered text: `core:task/assemble@2` decides which
  * scenes show (only those whose first line is older than the first line the
@@ -1559,6 +1590,13 @@ export const earlierScenes = pin(
 							en: 'How much of the context window the summaries of earlier scenes may take. When they do not fit, the oldest are left out first.',
 						},
 					},
+					speakerInCast: {
+						type: 'boolean',
+						default: true,
+						label: { en: 'Only scenes the speaker was in' },
+						description:
+							'Leaves out the earlier scenes whose cast does not list the speaking character (an open scene, and one whose cast was never worked out, are kept), and does nothing on a turn no single character speaks, such as the narrator’s.',
+					},
 				},
 			},
 		},
@@ -1575,6 +1613,10 @@ export const earlierScenes = pin(
 				 * summary is kept for a member that was there for the scene's last
 				 * message or more than half of its messages, else left out. The
 				 * receipt says how many summaries were left out and why.
+				 *
+				 * ⏳ transitional: superseded for scenes and days by the
+				 * `speakerInCast` param; kept because a pipeline of a user's own
+				 * may wire it.
 				 * @experimental
 				 */
 				firsthandFor: S.rowIds,
@@ -1583,6 +1625,10 @@ export const earlierScenes = pin(
 				 * `core:query/session-history@1`'s `firsthandBy`: the
 				 * cast-level stat rule 2 compares, read only with
 				 * `firsthandFor`.
+				 *
+				 * ⏳ transitional: superseded for scenes and days by the
+				 * `speakerInCast` param; kept because a pipeline of a user's own
+				 * may wire it.
 				 * @experimental
 				 */
 				firsthandBy: S.text,
@@ -1651,6 +1697,33 @@ export const entriesNamed = pin(
 							en: 'How much of the context window the entries shown may take. An entry too long to show whole is left out.',
 						},
 					},
+					/**
+					 * 🚧 (kn-2a, 2026-11-16; name provisional) An entry marked *not common
+					 * knowledge* is left out unless the speaker has a knowledge tie to it (any active
+					 * tie from its cast binding that reads on the reply's line at the reply's date and
+					 * is not *kept from*) or it is the place the speaker stands in; an entry a *kept
+					 * from* tie wins for is left out, marked or not. The speaker is this read's own
+					 * `speaker` in-port when wired, else the character the run speaks as (`scope`); a
+					 * run that speaks as nobody (a narrator's turn, a routine, an action, an envoy, a
+					 * step writing for several characters) has no speaker and the read returns
+					 * everything. `false` turns it off for this node.
+					 */
+					knownToSpeaker: {
+						type: 'boolean',
+						default: true,
+						label: { en: 'Only what the speaker knows' },
+						description:
+							'Leaves out the entries the speaking character does not know (marked not common knowledge with no knowledge tie to it, or kept from it; the place it stands in always counts as known), and does nothing on a turn no single character speaks, such as the narrator’s.',
+					},
+					/**
+					 * 🚧 (wt-1b-fix2, 2026-11-17; name provisional) The same switch as on `history-entries@1`: the
+					 * host's lore read judges every history day against the stored cast of the scenes compiled
+					 * into it, for the read that asked, so a pipeline that turns it off must turn it off on every
+					 * read. `false` turns it off for this node.
+					 */
+					speakerInCast: speakerInCastParam(
+						'Shows a history day the speaking character missed part of as the summaries of the scenes whose cast lists it, and leaves out one it was in none of, among the entries found by name, and does nothing on a turn no single character speaks, such as the narrator’s.',
+					),
 				},
 			},
 		},
@@ -1817,6 +1890,33 @@ export const vectorSearch = pin(
 						description:
 							'How sharply a loose resemblance counts for less than a close one. 1 takes the similarity as it comes; higher pushes vague matches down without ever removing them, so they can still be found by a keyword or a name.',
 					},
+					/**
+					 * 🚧 (kn-2a, 2026-11-16; name provisional) An entry marked *not common
+					 * knowledge* is left out unless the speaker has a knowledge tie to it (any active
+					 * tie from its cast binding that reads on the reply's line at the reply's date and
+					 * is not *kept from*) or it is the place the speaker stands in; an entry a *kept
+					 * from* tie wins for is left out, marked or not. The speaker is this read's own
+					 * `speaker` in-port when wired, else the character the run speaks as (`scope`); a
+					 * run that speaks as nobody (a narrator's turn, a routine, an action, an envoy, a
+					 * step writing for several characters) has no speaker and the read returns
+					 * everything. `false` turns it off for this node.
+					 */
+					knownToSpeaker: {
+						type: 'boolean',
+						default: true,
+						label: { en: 'Only what the speaker knows' },
+						description:
+							'Leaves out the entries the speaking character does not know (marked not common knowledge with no knowledge tie to it, or kept from it; the place it stands in always counts as known), and does nothing on a turn no single character speaks, such as the narrator’s.',
+					},
+					/**
+					 * 🚧 (wt-1b-fix2, 2026-11-17; name provisional) The same switch as on `history-entries@1`: the
+					 * host's lore read judges every history day against the stored cast of the scenes compiled
+					 * into it, for the read that asked, so a pipeline that turns it off must turn it off on every
+					 * read. `false` turns it off for this node.
+					 */
+					speakerInCast: speakerInCastParam(
+						'Shows a history day the speaking character missed part of as the summaries of the scenes whose cast lists it, and leaves out one it was in none of, among the entries found by meaning, and does nothing on a turn no single character speaks, such as the narrator’s.',
+					),
 				},
 			},
 		},
@@ -1990,6 +2090,33 @@ export const entitySearch = pin(
 						description:
 							'How much weight a shared name carries against the other ways an entry can be found. 0 leaves the arm finding things and ranking them last.',
 					},
+					/**
+					 * 🚧 (kn-2a, 2026-11-16; name provisional) An entry marked *not common
+					 * knowledge* is left out unless the speaker has a knowledge tie to it (any active
+					 * tie from its cast binding that reads on the reply's line at the reply's date and
+					 * is not *kept from*) or it is the place the speaker stands in; an entry a *kept
+					 * from* tie wins for is left out, marked or not. The speaker is this read's own
+					 * `speaker` in-port when wired, else the character the run speaks as (`scope`); a
+					 * run that speaks as nobody (a narrator's turn, a routine, an action, an envoy, a
+					 * step writing for several characters) has no speaker and the read returns
+					 * everything. `false` turns it off for this node.
+					 */
+					knownToSpeaker: {
+						type: 'boolean',
+						default: true,
+						label: { en: 'Only what the speaker knows' },
+						description:
+							'Leaves out the entries the speaking character does not know (marked not common knowledge with no knowledge tie to it, or kept from it; the place it stands in always counts as known), and does nothing on a turn no single character speaks, such as the narrator’s.',
+					},
+					/**
+					 * 🚧 (wt-1b-fix2, 2026-11-17; name provisional) The same switch as on `history-entries@1`: the
+					 * host's lore read judges every history day against the stored cast of the scenes compiled
+					 * into it, for the read that asked, so a pipeline that turns it off must turn it off on every
+					 * read. `false` turns it off for this node.
+					 */
+					speakerInCast: speakerInCastParam(
+						'Shows a history day the speaking character missed part of as the summaries of the scenes whose cast lists it, and leaves out one it was in none of, among the entries found by name or description, and does nothing on a turn no single character speaks, such as the narrator’s.',
+					),
 				},
 			},
 		},
@@ -2270,6 +2397,33 @@ export const entityLink = pin(
 						description:
 							'A ceiling on how many entries one turn may have matched to a description. The best matches are kept; this never brings in an entry nothing else found, it only changes where one comes in the order.',
 					},
+					/**
+					 * 🚧 (kn-2a, 2026-11-16; name provisional) An entry marked *not common
+					 * knowledge* is left out unless the speaker has a knowledge tie to it (any active
+					 * tie from its cast binding that reads on the reply's line at the reply's date and
+					 * is not *kept from*) or it is the place the speaker stands in; an entry a *kept
+					 * from* tie wins for is left out, marked or not. The speaker is this read's own
+					 * `speaker` in-port when wired, else the character the run speaks as (`scope`); a
+					 * run that speaks as nobody (a narrator's turn, a routine, an action, an envoy, a
+					 * step writing for several characters) has no speaker and the read returns
+					 * everything. `false` turns it off for this node.
+					 */
+					knownToSpeaker: {
+						type: 'boolean',
+						default: true,
+						label: { en: 'Only what the speaker knows' },
+						description:
+							'Leaves out the entries the speaking character does not know (marked not common knowledge with no knowledge tie to it, or kept from it; the place it stands in always counts as known), and does nothing on a turn no single character speaks, such as the narrator’s.',
+					},
+					/**
+					 * 🚧 (wt-1b-fix2, 2026-11-17; name provisional) The same switch as on `history-entries@1`: the
+					 * host's lore read judges every history day against the stored cast of the scenes compiled
+					 * into it, for the read that asked, so a pipeline that turns it off must turn it off on every
+					 * read. `false` turns it off for this node.
+					 */
+					speakerInCast: speakerInCastParam(
+						'Shows a history day the speaking character missed part of as the summaries of the scenes whose cast lists it, and leaves out one it was in none of, among the entries matched to a description, and does nothing on a turn no single character speaks, such as the narrator’s.',
+					),
 				},
 			},
 		},
@@ -2647,6 +2801,33 @@ export const relationshipSearch = pin(
 							en: 'Also offer the links one step from the lore this turn found — a room’s ways out, what an item belongs to. Off keeps the band to relationships between characters.',
 						},
 					},
+					/**
+					 * 🚧 (kn-2a, 2026-11-16; name provisional) An entry marked *not common
+					 * knowledge* is left out unless the speaker has a knowledge tie to it (any active
+					 * tie from its cast binding that reads on the reply's line at the reply's date and
+					 * is not *kept from*) or it is the place the speaker stands in; an entry a *kept
+					 * from* tie wins for is left out, marked or not. The speaker is this read's own
+					 * `speaker` in-port when wired, else the character the run speaks as (`scope`); a
+					 * run that speaks as nobody (a narrator's turn, a routine, an action, an envoy, a
+					 * step writing for several characters) has no speaker and the read returns
+					 * everything. `false` turns it off for this node.
+					 */
+					knownToSpeaker: {
+						type: 'boolean',
+						default: true,
+						label: { en: 'Only what the speaker knows' },
+						description:
+							'Leaves out the entries the speaking character does not know, and the links that lead to them (an entry marked not common knowledge with no knowledge tie to it, or kept from it; the place it stands in always counts as known), and does nothing on a turn no single character speaks, such as the narrator’s.',
+					},
+					/**
+					 * 🚧 (wt-1b-fix2, 2026-11-17; name provisional) The same switch as on `history-entries@1`: the
+					 * host's lore read judges every history day against the stored cast of the scenes compiled
+					 * into it, for the read that asked, so a pipeline that turns it off must turn it off on every
+					 * read. `false` turns it off for this node.
+					 */
+					speakerInCast: speakerInCastParam(
+						'Shows a history day the speaking character missed part of as the summaries of the scenes whose cast lists it, and leaves out one it was in none of, among the entries the links lead to, and does nothing on a turn no single character speaks, such as the narrator’s.',
+					),
 				},
 			},
 		},
@@ -3596,7 +3777,8 @@ export const channelLane = pin(
  *   recorded is dropped here, since it is already one of its points.
  *
  * Each point: `{ value, layer: 'session' | 'timeline', anchor, provenance }` —
- * `anchor` is `{ messageId }` or `{ historyEntryId, date }`; `provenance` is
+ * `anchor` is `{ messageId }` or `{ historyEntryId, date }` (`date` is `null` when
+ * the lorebook keeps no timeline, whatever is stored); `provenance` is
  * `{ updatedBy, sessionId, messageId, sceneId, note, createdAt }` (who wrote
  * it: `user`, `run:<id>`, or `session:<id>` for write-back). The document is
  * `{ lorebookId, sessionId, branchId, owner, slotId, mode, tracked, points }`;
@@ -4090,6 +4272,33 @@ export const lorebookEntries = pin(
 						description:
 							'Also list, on each entry, the links that lead from it to other entries — a room’s ways out, what it is inside — each said from that entry.',
 					},
+					/**
+					 * 🚧 (kn-2a, 2026-11-16; name provisional) An entry marked *not common
+					 * knowledge* is left out unless the speaker has a knowledge tie to it (any active
+					 * tie from its cast binding that reads on the reply's line at the reply's date and
+					 * is not *kept from*) or it is the place the speaker stands in; an entry a *kept
+					 * from* tie wins for is left out, marked or not. The speaker is this read's own
+					 * `speaker` in-port when wired, else the character the run speaks as (`scope`); a
+					 * run that speaks as nobody (a narrator's turn, a routine, an action, an envoy, a
+					 * step writing for several characters) has no speaker and the read returns
+					 * everything. `false` turns it off for this node.
+					 */
+					knownToSpeaker: {
+						type: 'boolean',
+						default: true,
+						label: { en: 'Only what the speaker knows' },
+						description:
+							'Leaves out the entries the speaking character does not know, and the links that name them (an entry marked not common knowledge with no knowledge tie to it, or kept from it; the place it stands in always counts as known), and does nothing on a turn no single character speaks, such as the narrator’s.',
+					},
+					/**
+					 * 🚧 (wt-1b-fix2, 2026-11-17; name provisional) The same switch as on `history-entries@1`: the
+					 * host's lore read judges every history day against the stored cast of the scenes compiled
+					 * into it, for the read that asked, so a pipeline that turns it off must turn it off on every
+					 * read. `false` turns it off for this node.
+					 */
+					speakerInCast: speakerInCastParam(
+						'Shows a history day the speaking character missed part of as the summaries of the scenes whose cast lists it, and leaves out one it was in none of, among the entries this read lists, and does nothing on a turn no single character speaks, such as the narrator’s.',
+					),
 				},
 			},
 		},

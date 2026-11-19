@@ -936,6 +936,14 @@ export const varCurrentDate = defineVariable({
 	 * pre-formatted fields. An earlier shape handed down a finished string and
 	 * its sample disagreed with the prompt, which is the failure a sample exists
 	 * to prevent.
+	 *
+	 * 🚧 It may be absent, so a template guards it (`{{#if currentDate}}`). The
+	 * settings document's `timeline` (`SessionSettingsV1.timeline`) says whether
+	 * the session's lorebook keeps a timeline, and promises no date either way:
+	 * `true` with no story clock and no dated history entry on the line has
+	 * none; with `false` it is always absent: on a lorebook that keeps no
+	 * timeline, every story-time value a run can read is `null`, whatever is
+	 * stored.
 	 */
 	scope: {
 		currentDate: {

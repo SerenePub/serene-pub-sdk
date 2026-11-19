@@ -39,6 +39,7 @@
 	import { i18nText } from "@serene-pub/sdk/component"
 	import { untrack } from "svelte"
 	import { useConversation } from "./conversation.svelte"
+	import { composerSendShown } from "../composer/target"
 	import type { WidgetAction } from "@serene-pub/sdk/component"
 
 	/** The More panel's tab that is not a pane: the turn controls, in the actions row. */
@@ -49,9 +50,14 @@
 		composerSkin?: "classic" | "minimal" | "writer" | "quill"
 		/** Hides the Actions label and its row outright. */
 		showActions?: boolean
+		/**
+		 * 🚧 Draws Send and Stop (the `showSend` setting). Off hides them where Enter sends;
+		 * at the compact width they always show.
+		 */
+		showSend?: boolean
 	}
 
-	let { composerSkin = "classic", showActions = true }: Props = $props()
+	let { composerSkin = "classic", showActions = true, showSend = true }: Props = $props()
 
 	const conv = useConversation()
 	const c = $derived(conv.dossier?.composer)
@@ -1166,7 +1172,7 @@
 						</sp-popover>
 					{/if}
 
-					{#if !hideCompose}
+					{#if !hideCompose && composerSendShown(showSend, conv.ctx.layout?.v1?.tier)}
 						{#if isGenerating}
 							<button
 								type="button"

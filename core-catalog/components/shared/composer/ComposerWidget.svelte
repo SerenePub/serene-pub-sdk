@@ -127,7 +127,7 @@
 						{/if}
 					</p>
 				{/if}
-				<SessionComposer {composerSkin} showActions={settings.showActions} />
+				<SessionComposer {composerSkin} showActions={settings.showActions} showSend={settings.showSend} />
 			{/if}
 		</div>
 	</div>

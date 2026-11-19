@@ -259,6 +259,9 @@
 	 * open to the item rule alone.
 	 */
 	const swipeWhen = $derived.by(() => {
+		// 🚧 A run that holds re-runs greys the arrow with its sentence, as the verb is.
+		const waitFor = conv.dossier?.rerunWaitsFor
+		if (waitFor) return [true, waitFor] as const
 		const listed = [
 			...(venueActions?.primary ?? []),
 			...(venueActions?.overflow ?? [])
@@ -414,6 +417,7 @@
 			canRerun,
 			// 🚧 A kept turn's row the host would refuse to delete (★9).
 			canDelete: line.deletable ?? true,
+			waitFor: conv.dossier?.rerunWaitsFor,
 			extendRefusal,
 			speechReason: speechReason
 		}, (a) => SPEAK_VERB_KEYS.includes(verbKeyOf(a)))
@@ -791,11 +795,13 @@
 						<button
 							data-widget-part="messages.message-swipe-previous messages.message-icon-button"
 							aria-label="Previous swipe"
+							title={conv.dossier?.rerunWaitsFor ? `Previous swipe — ${conv.dossier.rerunWaitsFor}` : undefined}
 							onclick={() => conv.swipe(msg, "left")}
 							disabled={conv.edit.id !== null ||
 								!swipes!.currentIdx ||
 								swipes!.history.length <= 1 ||
 								msg.isGenerating ||
+								!!conv.dossier?.rerunWaitsFor ||
 								!canRerun}
 						>
 							<sp-icon name="chevron-left" size="14"></sp-icon>

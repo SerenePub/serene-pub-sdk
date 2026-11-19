@@ -309,6 +309,26 @@ export interface SessionDossierV1 {
 	 * @experimental
 	 */
 	runningRoutineNames?: string[]
+	/**
+	 * 🚧 The session's **background** runs in progress, as the turn line lists them: an action, a
+	 * routine, a scene or session summary. A reply's run and a run bound to one line are never in
+	 * it. Absent reads as none (an older host: `runningRoutineNames` and the scenes' summary state
+	 * are read instead).
+	 * @experimental
+	 */
+	runsInProgress?: RunInProgressV1[]
+	/**
+	 * 🚧 The sentence swipe, regenerate, delete, Back and Regenerate the last turn grey with while a
+	 * run holds them (*Wait for ‹name› to finish, or stop it first.*). Absent when none does.
+	 * @experimental
+	 */
+	rerunWaitsFor?: string
+	/**
+	 * 🚧 The pub's step time limits are off (Admin › Diagnostics): a step may wait until someone stops it.
+	 * Told to administrators only; the turn line shows a short marker while it is set. Absent reads as on.
+	 * @experimental
+	 */
+	stepTimeLimitsOff?: true
 	/** Admins with context debugging on may open a line's prompt. */
 	debugPrompts: boolean
 	/**
@@ -399,6 +419,28 @@ export interface SessionDossierV1 {
 	 * widget reads. Not the session's backdrop (`SessionV1.backdrop`).
 	 */
 	appBackground: boolean
+}
+
+/**
+ * 🚧 One background run in progress, as the turn line lists it.
+ * @experimental
+ */
+export interface RunInProgressV1 {
+	/** Names the run to `stop-run`; never shown. */
+	id: string
+	kind: 'action' | 'routine' | 'summary'
+	/** What the person knows it by. */
+	name: string
+	/** Status words in the viewer's language. */
+	status?: string
+	/** Epoch ms the run began. */
+	since?: number
+	/** The speaker whose reply caused the run. */
+	readsReplyOf?: string
+	/** Parked at review: waiting, nothing to stop. */
+	parked?: true
+	/** The viewer may stop it. */
+	mayStop: boolean
 }
 
 /**
@@ -533,6 +575,13 @@ export interface ConversationComposerV1 {
 	 * keeps writing to this channel and says *Writing to ‹label›*. @experimental
 	 */
 	writingTo?: { channel: string; label: string }
+	/**
+	 * 🚧 Told only to a Turn line: whether a Composer following the same
+	 * Messages copy has **Show the Send button** on (absent: shown). At the
+	 * compact width Send shows whatever this says (`composerSendShown`).
+	 * @experimental
+	 */
+	sendShown?: boolean
 	/**
 	 * 🚧 A guest who plays, in a genre of player seats (one with a player
 	 * label: the Lair), with no seat yet: the story's composer offers a

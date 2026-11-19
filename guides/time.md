@@ -213,7 +213,7 @@ round worth; it is the time one round took, judged.
 
 ## Make living entries fade in recall
 
-🚧 Every lorebook entry has a **Decay**, a number from 0 to 1 set on the entry's row (**Fact** or **Living**). 0 is a fact; anything above 0 is a living entry. **Core does not rank by it:** recall picks the same entries whatever their Decay. A pipeline that wants living entries to fade in recall says so itself, with a script. The distance a History day shows in the prompt (`relativeDate` on `core:var/history@1`) is independent of Decay: it never reads the rate, and the rate never reaches the prompt.
+🚧 Every lorebook entry has a **Decay**, a number from 0 to 1 set on the entry's row (**Fact** or **Living**). 0 is a fact; anything above 0 is a living entry. **Core does not rank by it:** recall picks the same entries whatever their Decay. A pipeline that wants living entries to fade in recall says so itself, with a script. Each History row's `dateDelta` (its distance from the story's now, printed by its layout with `formatDateDelta`) is independent of Decay: it never reads the rate, and the rate never reaches the prompt.
 
 A **Rescore candidates** script (`core:script:candidates/rescore@1`) is handed `candidates`. Each candidate's `payload` is the entry as the session reads it, `payload.decayRate` included, and `signals.lastRefRecency` is its **Recently referenced** signal, from 0 to 1.
 

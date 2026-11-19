@@ -65,9 +65,11 @@ preset's `settings`, then the genre's defaults' `settings`, then the field's own
 layer may **lock** a value (`setting('scripts', { lock: true })`): nothing nearer may change it,
 and a session shows it read-only. A field reaches a session's owner only when it declares
 `reach: 'owner'`; model plumbing (a connection, sampling, a loadout, a prompt's text, a template)
-never does, and a declaration that tries is refused. The one choice a step may hand its owner is
-**which prompt** it writes from: `{ expose: { promptReach: 'owner' } }` on a step with a prompts
-slot offers the owner the slot's prompts an administrator has not hidden, never their text. A field marked `fixedAtStart` is settled when the
+never does. A declaration that tries to expose a connection, sampling, a loadout or a prompt is refused; one that exposes a context or variable template is **ignored with a warning** (the setting stays administrator-only). The one choice a session's owner gets about a step is
+**which prompt** it writes from: the host offers it for every model call that has one (the prompts
+made for the pipeline, plus the call's own default and the one in force, minus another call's default;
+hidden ones and ones made for no pipeline only to administrators, and a switched-off plugin's to nobody
+unless in force), never their text. `{ expose: { promptReach: 'owner' } }` is ⏳ transitional and ignored. A field marked `fixedAtStart` is settled when the
 session is created: asked on the start form when the owner may set it, else taken from the
 layers, and read-only afterwards. A preset marks an owner-open field `askAtStart` to put it on
 the start form.
