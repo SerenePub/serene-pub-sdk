@@ -110,6 +110,7 @@ const mount = (
 	d: ConversationDossierV1,
 	requests: (kind: string, params: Record<string, unknown>) => unknown = () => undefined,
 	settings: Record<string, unknown> = {},
+	messages: typeof rows = rows,
 ) =>
 	mountComponent({
 		root: CORE_CATALOG,
@@ -120,7 +121,7 @@ const mount = (
 		requests: requests as never,
 		context: {
 			session: { id: 1, name: 'Proof' },
-			messages: rows,
+			messages,
 			settings,
 			viewer: { userId: 1, isAdmin: false, isGuest: false },
 			scoped: { session_full: d },
@@ -222,6 +223,29 @@ test('🚧 the settle line: rows at or below it are marked, and one mark follows
 		} finally {
 			await view.unmount()
 		}
+	}
+})
+
+test('🚧 ★ a further story channel marks its rows against its own settle line (CP10)', { timeout: 120_000 }, async () => {
+	const mixed = rows.map((r) => (r.id >= 4 ? { ...r, channel: 'side' } : r))
+	// The copy holds both channels and shows `side`: main's rows are drawn hidden.
+	const both = dossier().composer
+	const view = await mount(
+		dossier({ settledThrough: 3, settledThroughBy: { side: 4 }, composer: { ...both, channels: ['side', 'main'] } }),
+		undefined,
+		{ showScenes: false },
+		mixed,
+	)
+	try {
+		assert.equal(view.queryAll('[data-widget-part~="messages.settled-mark"]').length, 1)
+		// Rows 1–3 are on main (settled through 3); rows 4–5 are on side (settled through 4).
+		const flags = view
+			.queryAll('[data-widget-part~="messages.message-row"]')
+			.map((li) => (li.hasAttribute('data-history-settled') ? 's' : 'u'))
+			.join(',')
+		assert.equal(flags, 's,s,s,s,u')
+	} finally {
+		await view.unmount()
 	}
 })
 

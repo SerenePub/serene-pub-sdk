@@ -59,7 +59,6 @@ import {
 	packageEventById,
 	type EventDef,
 	type SessionEventDecl,
-	type TurnSeatChange,
 } from './events.js'
 import {
 	advanceStoryTime,
@@ -1493,8 +1492,6 @@ export interface RoutineCause {
 	turnsBy?: Readonly<Record<string, number>>
 	/** 🚧 `round-ended`: who spoke in the round, in order of first turn (R52). */
 	speakers?: readonly string[]
-	/** 🚧 `turn-ended`, when the genre declares `shape.turnSeatChanges: true`: the seats that changed since the previous turn (`TurnSeatChange`). */
-	turnSeatChanges?: readonly TurnSeatChange[]
 	actor?: string
 	castMember?: string
 	subject?: string

@@ -135,7 +135,7 @@ async function press(view: View, part: string, index = 0) {
 	el.removeAttribute('data-proof')
 }
 
-test('More › What can be attached opens a dialog of what the reply reads; a kind it cannot read is listed with its reason as text', { timeout: 120_000 }, async () => {
+test('With no panes, What can be attached is its own button and opens a dialog of what the reply reads; a kind it cannot read is listed with its reason as text', { timeout: 120_000 }, async () => {
 	const view = await mount(dossierWith())
 	try {
 		assert.deepEqual(view.refused, [])
@@ -147,7 +147,8 @@ test('More › What can be attached opens a dialog of what the reply reads; a ki
 		assert.equal(dialog.getAttribute('label'), 'What can be attached')
 		assert.equal(dialog.hasAttribute('open'), false)
 		assert.ok(parts(view, 'messages.composer-readers')[0]?.closest('sp-dialog'))
-		assert.equal(parts(view, 'messages.composer-more').length, 1)
+		// A menu of one item is the item: no More popover.
+		assert.equal(parts(view, 'messages.composer-more').length, 0)
 		// The picker offers only what may be attached; its tooltip says what.
 		assert.equal(parts(view, 'messages.composer-attach')[0]?.getAttribute('accept'), readers().accept)
 		assert.equal(parts(view, 'messages.composer-attach-button')[0]?.getAttribute('aria-label'), 'Attach files')
@@ -157,7 +158,8 @@ test('More › What can be attached opens a dialog of what the reply reads; a ki
 		)
 		assert.equal(parts(view, 'messages.composer-attach')[0]?.hasAttribute('multiple'), true)
 		assert.equal(view.query(DROP)?.hasAttribute('disabled'), false)
-		assert.equal(text(parts(view, 'messages.composer-readers-button')[0]), 'What can be attached')
+		assert.equal(parts(view, 'messages.composer-readers-button').length, 1)
+		assert.equal(parts(view, 'messages.composer-readers-button')[0]?.getAttribute('aria-label'), 'What can be attached')
 		await press(view, 'messages.composer-readers-button')
 		assert.equal(view.query('sp-dialog')?.hasAttribute('open'), true)
 		assert.equal(text(parts(view, 'messages.composer-readers-line')[0]), 'This reply can read: images · text files')
@@ -167,6 +169,19 @@ test('More › What can be attached opens a dialog of what the reply reads; a ki
 			text(kinds[2]),
 			"PDFs (.pdf) — can't be attached. No model in this reply can read PDFs. This connection type doesn't take PDFs.",
 		)
+	} finally {
+		await view.unmount()
+	}
+})
+
+test('with panes, More stays a popover holding the panes and What can be attached', { timeout: 120_000 }, async () => {
+	const view = await mount(dossierWith({ tabs: [{ view: 'notes', title: 'Notes', icon: 'notebook' }] }))
+	try {
+		assert.equal(parts(view, 'messages.composer-more').length, 1)
+		assert.equal(parts(view, 'messages.composer-pane-option').length, 2)
+		assert.equal(text(parts(view, 'messages.composer-readers-button')[0]), 'What can be attached')
+		await press(view, 'messages.composer-readers-button')
+		assert.equal(view.query('sp-dialog')?.hasAttribute('open'), true)
 	} finally {
 		await view.unmount()
 	}

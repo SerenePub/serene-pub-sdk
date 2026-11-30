@@ -1002,16 +1002,19 @@ byte) and `envoySeatMigration.int.test.ts`.
 
 ## 1e. Who speaks — the turn order is state, written by events
 
-Since the turn-order work (PLAN-turn-order, built 2026-09-21→24; canon at A9) **nobody decides
-who speaks inside a reply**. Each genre has its own turn-order pipeline
-(`core:spec/<genre>-turn-order`), bound by the genre's presets to every event that can change
-whose turn it is (`message-completed`, edits, deletions, cast and settings changes, …). It
-runs on the session's event queue after the write that caused it, **writes no message**, and
-writes the session's prepared turns with `core:outlet/set-turn-order@1` into
-the session's stored turn order (`TurnOrderV1`, kept by the host in the `turn_order` column of `sessions`, never in the annex; one writer, `writeTurnOrder`; bookkeeping, so never recorded or taken back). Its steps are the rules path — **turn pool**
-(who may be seated) → **turn orderer** (`turn-mentioned`: a mention moves a character up) →
-**turn strategy** (`turn-round-robin` by default; a swappable node) — or, under the genre field
-`turnMode: model`, the **turn advise** oracle.
+**Nobody decides who speaks inside a reply** (PLAN-turn-order, built 2026-09-21→24; canon at
+A9). A genre offers **turn order options**: pipelines registered on one core event, **Turn
+order asked** (`core:event/turn-order-asked@1`, `coreEvents.turnOrderAsked`; programme 2.3,
+owner 2026-11-18). An option runs on the session's event queue after the write that raised the
+ask, **writes no message**, and writes the session's prepared turns with
+`core:outlet/set-turn-order@1` into the session's stored turn order (`TurnOrderV1`, kept by the
+host in the `turn_order` column of `sessions`, never in the annex; one writer,
+`writeTurnOrder`; bookkeeping, so never recorded or taken back). An option's steps are **turn
+pool** (who may be seated) → **turn orderer** (`turn-mentioned`: a mention moves a character
+up) → one strategy step, the node `strategy` (a rule: `turn-round-robin`, `turn-user-split`,
+`turn-random`, `turn-narrator`, `turn-scripted`) or the node `advise` (the **turn advise**
+oracle, which asks a model) → the write. Each option pins its own strategy and keeps its own
+pool and mention settings.
 
 Everything else **reads** that state and never recomputes it:
 
@@ -1020,21 +1023,93 @@ Everything else **reads** that state and never recomputes it:
 - **Continue** and the picker **fire a turn** (`sessions:fireTurn` → `fireTurnEntry`): the
   entry's subject is dispatched with its `ref` as the explicit pick, so the reply run is told
   its speaker and the placeholder is made for them; a person's entry is never fired;
-- **auto-advance** is a core listener on `turn-order-changed` (never a pipeline): `off`,
-  `next` (once per send) or `round` (continue while the event's cause is an automatic run's
-  own — `runReply` → `runTurn` → `runSpec` forwards `auto`, so every write the run makes carries
-  `cause.auto` — until a person's entry, an empty order or `MAX_AUTO_ADVANCE_PER_SEND`);
+- **auto-advance** is a core listener on `turn-order-changed` (never a pipeline): the genre
+  field `autoAdvance` is an on / off switch (`AUTO_ADVANCE_FIELD`, a boolean every core genre
+  declares), and `autoAdvanceRuns` says how far "on" runs: `next` (once per send) or `round`
+  (continue while the event's cause is an automatic run's own — `runReply` → `runTurn` →
+  `runSpec` forwards `auto`, so every write the run makes carries `cause.auto` — until a
+  person's entry, an empty order or `MAX_AUTO_ADVANCE_PER_SEND`). Story declares
+  `autoAdvanceRuns` as a field shown only while the switch is on (`showIf`); the other four pin
+  `next`. Core supplies no default: a genre that never declared Auto-advance is off, and the
+  session's owner is told (the turn line, `SessionDossierV1.turn.standstill`); one that
+  declares the switch and states no extent fires nothing, and the owner is told that too. The
+  package build and the install door warn the author, never refuse (`autoAdvanceWarnings`,
+  carried by `genreWarnings`; the CLI's `W_AUTO_ADVANCE`);
 - a run's own data events ride its tree on the **listener lane** (R65, `listenerLineage`):
   no depth, no descendant budget, their own echo cap, so a pipeline that answers its own write
   parks for the owner instead of looping.
 
-A session's strategy choice is a **swap** (`pipeline_node_rebinds`, set with
-`sessions:setNodeRebind`, shown as a pipeline card via `sessions:pipelineCards`); a plugin
-offers alternatives as swap contributions, switchable on the genre hub.
+🚧 **Options on Turn order asked** (turn controls, programme 2.3, owner 2026-11-18). Turn order
+asked is an action, a declared root, carrying the session, flagged `EventDef.runsOne` — of the
+registrations on it, exactly one runs: the session's choice, else the one marked default. A
+genre registers **one registration per option, never one per event**:
+`register(coreEvents.turnOrderAsked, doc, { label, when, default: true })`; the `label` names the
+option, and the option's **causes** are its `when` — `{ on: 'event.asked', in: [...event ids] }`,
+over the payload's `asked`. A session's choice is the column `sessions.turn_order_option`
+(null = the default). Core raises the event after each event that can change whose turn it is
+(the cause in the payload, `core:shape/turn-order-asked@1`,
+`TurnOrderAskedPayload { sessionId, at, asked, cause? }`), and only where the session has a
+registration on it.
+
+Five builders make an option, one per core strategy, each
+`(genre, { id, pool?, historyChannel?, scripts?, unprompted?, emptyCast?, sessionSettings?, version? })`
+→ `SpecDocument`: `roundRobinTurnOrder`, `byUserTurnOrder`, `randomTurnOrder`,
+`narratorTurnOrder` and `modelTurnOrder` (the strategy is `advise`, the oracle). The general
+form is `turnOrderSpec({ …, strategy })`, whose `strategy` is a task pin or an oracle pin; a
+plugin's own strategy is an option the same way. `sessionSettings: true` marks `pool` and
+`mentioned` for session settings. `TurnOrderHandle` is
+`{ genre, spec, build, options }` — `spec` and `build` are the default option's — and each
+option is `{ spec, build, label, strategy, when, default? }`, the default first.
+
+**A plugin's option on a genre it names** (TQ1, TQ2, TQ4, TQ5, TQ8, owner 2026-11-19; host: lane tq-2). `ExtensionDecl.turnOrderOptions: { genre: GenreDecl | string; option: RegistrationDecl }[]` adds an option to a genre the plugin does not own; the option is made with `register(coreEvents.turnOrderAsked, pipeline, { label })`, with no new builder. The manifest stores `turnOrderOptions: [{ genre: <id>, option }]`. `turnOrderOptionFindings` refuses, at build (inside `declarationFindings`, so `defineExtension` and the CLI) and again at the install door over the stored form: an option that does not register on Turn order asked; one that marks a `default` (the genre's own default stays its default); one with no label (the owner reads it, and no id is shown); one whose pipeline the package does not ship, or whose lock, if it names a genre, names another; one on the package's own genre (that is the genre's defaults); a step that uses a connection other than core's `core:oracle/turn-advise` (R53); a duplicate; and an unknown `core:` genre. Another package's genre that is not installed is accepted with no finding and is not a requirement. What the host does (`plugins/turnOrderOptions.ts`): both install doors judge the stored options with `turnOrderOptionFindings` before anything is written and refuse on its errors; the projection writes one `registrations` row per option at genre scope, origin `package:<pluginId>`, never default, while the plugin is installed and enabled, in a genre that is installed (core's, a package's, or one made on the pub); a named genre that is not installed lets the install succeed, warns the administrator, and offers the option once that genre arrives. Uninstalling or disabling the plugin sets each session's `sessions.turn_order_option` that holds one of its options to null through the column's one writer (`setTurnOrderOption`), tells an owner who is online (`session-updated` with the cause `system`, the settings form, the turn line), and removes the rows; the session runs the genre's default. With the plugin subsystem off, a disable takes effect at the next boot's projection. Re-enabling or reinstalling restores no choice; an administrator's preset rows that name the option stay and fall back to the default. The owner's Turn order list shows the genre's own options first under no heading, then each plugin's options in a group headed by the plugin's display name (one group per plugin, never its id), then the options made on the pub (an administrator's preset rows, and a genre made on the pub) under "Made on this pub"; the host reads who brought each option from the stored rows' origin (`turnOrderOptionBringerOf`). Conformance C42; `sdk-tests/turnOrderOptions.test.ts`.
+
+```ts
+turnOrderOptions: [
+  { genre: 'acme.rp:genre/tavern', option: register(coreEvents.turnOrderAsked, byUser, { label: 'By player' }) },
+],
+```
+
+**`event` in `when`.** A registration on an event reads that event's payload in its `when`,
+under the reserved name `event`: `{ on: 'event.asked', in: [...] }` reads `asked` off Turn order
+asked. The name exists only for event-family registrations: an action's or a routine's `when`
+has no event to read, and `registrationFindings` warns (law `registration when`) when one
+starts a path with `event.`. Everything else a `when` reads is the session's published values.
+
+**Defaults and choices.** A preset marks its default with `change { default: true }`; core
+stores the mark (`registrations.is_default`), and it replaces the earlier layers' mark
+(`effectiveRegistrations`). `registrationFindings` refuses two defaults on such an event and
+`default` on any other trigger, warns when none is marked, and warns (law `registration turn
+order`) when a layer registers options on Turn order asked and a registration on another event
+still runs a pipeline that writes the turn order — two writers of one order. `genreWarnings`
+warns, never refuses, when a genre's defaults register nothing on Turn order asked;
+conformance C41 holds a catalogue to one default per layer.
+
+Core's five genres: **Story** offers *Round robin* (default, `core:spec/story-turn-order`),
+*Round robin by user*, *Random*, *Narrator replies* and *Model decides who speaks* (the same id
+with `-by-user`, `-random`, `-narrator`, `-model`), each on nine causes; **Chat**
+(`core:spec/assistant-turn-order`) and **Guide** (`core:spec/guide-turn-order`) offer *Round
+robin* on nine; the **Lair** (`core:spec/lair-turn-order`) offers *Narrator replies* on four;
+the **Dungeon Crawler** (`core:spec/dungeon-crawler-turn-order`) offers *Round by round* (the
+scripted strategy) on six. Scripted and Manual are not options of Story.
+
+**With no option.** A genre that registers nothing on Turn order asked is playable: the ask is
+not raised, no turn order is prepared, nothing starts by itself, and **Pick who speaks** and
+**Continue** work. The session's owner is told on the turn line (`standstill` `no-turn-order`:
+*This genre sets no turn order. Pick who speaks, or press Continue.*). The package build and the
+install door warn the author (`genreWarnings`), never refuse.
+
+A boot pass (`pipelines/boot/turnControlsPass.ts`) carries a session's old turn-order rebind,
+`turnMode: model`, preset swap and stored Auto-advance string into the option column, a
+`default` mark and the boolean; a session on an administrator's script on Scripted takes turns
+in order (Round robin) and an upgrade note under Admin › History names it. A session the pass
+cannot carry without changing how it reads is left and counted, and the host keeps reading its
+old shape: an old Manual runs the default option with its Auto-advance read as off, and a stored
+`off` · `next` · `round` reads as the switch and its extent.
+`sdk-tests/turnOrderAsked.test.ts`; app `sessions/turnOrderAsked.int.test.ts`.
 
 **Proves it:** `sessions.turnOrder.int.test.ts` and `turnOrder.write.int.test.ts` (the state
 and its write rule), `fireTurn.int.test.ts` (firing, picks, the person rule),
-`autoAdvance.int.test.ts` (off / next / round, the cap), `turnAdvise.int.test.ts` (the model
+`autoAdvance.int.test.ts` (on / off × next / round, the old stored strings, the cap), `turnAdvise.int.test.ts` (the model
 path and rebinds), `lineage.test.ts` (the lane), `eventMapCheck.int.test.ts` (every loop has
 a termination policy), `envoyRoad.int.test.ts`.
 
@@ -1053,6 +1128,12 @@ Send ─► door (access · genre · persona · length · channel)
 - **The door** stays core's: `sessionMessages:sendPersonaMessage` checks access, the genre's
   availability, persona ownership, `MAX_CHAT_MESSAGE_LENGTH`, `channelRefusal` and the tray ids'
   shape — then offers the message (`sessions/offerMessage.ts`) instead of inserting it.
+  🚧 A send may name the seat it is written from (`seatRef`, the seat's participant reference
+  `player-seat:<id>`; the composer's **Write as**, request `write-as`): then the seat decides the
+  speaker and `personaId` is not read. One rule judges it at the door and again at the host,
+  `maySpeakAsSeat` — the sender's own player seat in play in this session, a carded seat by
+  `maySpeakAsCard`, a card-less one by `isOwnPlayerSeat`; anything else is refused in a sentence.
+  Without `seatRef` the by-card send is unchanged.
 - **The event** is an action and a declared root (like `message-respond`), payload
   `core:shape/message-offered@1` (`MessageOfferedPayload`: `person` `user:<id>`, `speaker`
   🚧 `seated-member:<id>` | ⏳ `character:<id>` | `player-seat:<id>` | null, canonical `channel`,
@@ -1061,8 +1142,8 @@ Send ─► door (access · genre · persona · length · channel)
 - **The default save** is `core:spec/save-message` (`SAVE_MESSAGE_SPEC_ID`): no lock, every genre
   (the built-ins' footing), one `create-message@1` wired from the inlet with `role: 'user'` and
   `trayItems`; the saved row carries 🚧 `castMemberId` (the speaker's cast member). The host commit holds a person's row to the run's own person on a root run — their
-  persona (`personaId`), their card-less seat (stamped `player-seat:<id>`, as before) or
-  themselves — commits the tray in one transaction with the row (`commitTraySend`), and fires the
+  persona (`personaId`), any of their own card-less seats in play (stamped `player-seat:<id>`;
+  `maySpeakAsSeat`) or themselves — commits the tray in one transaction with the row (`commitTraySend`), and fires the
   row's `message-completed` under `{ kind: 'user' }`, so turn order and auto-advance are unchanged.
 - **The genre's defaults register it.** Every core genre's defaults hold
   `register(coreEvents.messageOffered, saveMessageSpec())`; a genre that wants to refuse, rewrite
@@ -1082,9 +1163,10 @@ Send ─► door (access · genre · persona · length · channel)
   yield never holds one (`turnYield`), edit is unchanged.
 
 **Proves it:** `sdk-tests/messageOffered.test.ts` (the event, the inlet, `preset()`'s default, a
-genre's own save winning, the spec), the app's `sessions.offerMessage.int.test.ts` (row and run,
-refusals keep the text, attachments, one `message-completed`, auto-advance, a Dungeon Crawler
-round), `pendingSend.test.ts` (the draft's life).
+genre's own save winning, the spec), the app's `src/lib/server/sessions/offerMessage.int.test.ts`
+(row and run, refusals keep the text, attachments, one `message-completed`, auto-advance, a
+Dungeon Crawler round, a send from a chosen seat), `sockets/sessions.writeAsSeat.int.test.ts` (each
+refusal at the door), `pendingSend.test.ts` (the draft's life).
 
 ---
 
@@ -1238,6 +1320,14 @@ contract below is published; the app binds the handler (`src/lib/server/rulesets
   `sheetLatitudeAllows` (sheet latitude and item moves per role, `changedBy`, the lock, earshot);
   the host's one decider (`state/handEdits.ts`) quotes `HAND_EDIT_SENTENCES`, the default sentence
   per cause, and sends each refused slot's sentence as `SessionStateOwnerV1.handLocked`.
+- 🚧 **A template-like name in a ruleset warns** (G7, 2026-11-18): an `options.fields` field keyed
+  `template`, `templates` or `variables`, whatever its reach, is accepted, and
+  `rulesetDocumentWarnings` (and `rulesetWarnings`) names it with its own sentence — a ruleset's
+  option is a rules choice and never picks a template, so rename it — never `rulesetDocumentFindings`.
+  The CLI prints it once as `W_TEMPLATE_EXPOSED` beside `E_RULESET_DOCUMENT`, and the app's install
+  report carries it (`plugins/pluginRulesets.ts`). A ruleset's option is a rules choice: the app
+  draws each enum option on _Rules options_ whatever its reach, and its value lays conventions,
+  never a template, so nothing else changes there.
 
 ## 1h. Personal channel lanes and faces (2026-10-17)
 
@@ -1248,7 +1338,15 @@ contract below is published; the app binds the handler (`src/lib/server/rulesets
   pushes and the layout alike. A `shared` channel (the default) keeps the genre's own lanes and
   every member reads them all. A genre's user→lane map in its annex and a Messages copy's
   `channelLaneFrom` display claim are retired: the copy says `channelLane: 'mine'` and the host
-  resolves the viewer's lane (`SessionV1.channels[].mine`).
+  resolves the viewer's lane (`SessionV1.channels[].mine`). The register is the only record of
+  whose lane is whose: the host reads no annex map for it, so a lane only a map names is nobody's
+  and its person gets a fresh lane on their next send. An envoy's line on a person's own lane is
+  theirs to rerun (swipe, retry, extend); editing, hiding and deleting it stay the owner's.
+- **The table channel.** A channel declared `table: true` (`TABLE_CHANNEL_DECL`, slug
+  `TABLE_CHANNEL`) is the session's table, where a ruleset's outcomes and a widget's `say` line are
+  written; the host finds it with `tableChannelOf(shape)` and keeps no slug of its own. One per
+  shape, `voice: 'none'`; `assertChannelDecls` refuses two, or a voiced one. ⏳ An unmarked `table`
+  folio with voice `none` still counts.
 - **Attention is the host's to derive.** `SessionV1.channels[]` carries, per lane the viewer may
   read, `waitingOnYou` (their turn, a question asked them) and `unseen` (lines since they last
   read it); widgets and the panel tabs draw dots from it and never recompute who speaks.
@@ -1289,6 +1387,21 @@ and written nowhere.
   stores every layer as `registrations` rows (scope `genre` · `preset` · `session`, origin, key,
   trigger, spec slug, values, mode, state) and projects core's and packages' declarations into
   them at boot (`registrations/project.ts`).
+  A plugin's turn order options (`ExtensionDecl.turnOrderOptions`, §1e) are genre-scope rows
+  of origin `package:<pluginId>` on a genre the plugin names, judged by the one door
+  (`registrationFindings`) inside `turnOrderOptionFindings` and projected while the plugin is
+  enabled (`plugins/turnOrderOptions.ts`).
+- 🚧 **A registration that says the genre has a host feature (CF1, CF8).** The host calls such
+  a feature only where the session's effective registrations hold its registration, found by
+  what it does, never by a spec id typed in core: the summarizers (`registrations/summaryRegistration.ts`);
+  the automatic read aloud, an `action` registration on `core:spec/speak-message#read-aloud-on-settle`
+  (`form` venue, audience nobody; `registrations/readAloudRegistration.ts`, checked in
+  `speech/onMessageSettled.ts` before the line is marked) together with the *Read aloud* verb's;
+  and the open scene's per-line cast refresh (`followOpenSceneCast`, `scenes/boundaryWatcher.ts`),
+  which runs where any layer registers `core:spec/scene-boundaries` or `core:spec/scene-summaries`
+  whatever its mode (Scene keeping, `sessionSceneContext().sceneKeeping`); the *End scene here*
+  binding runs wherever scenes are placed. No new SDK mechanism: the presence check reads the
+  resolution the path already makes.
 - **Fit (R4) is derived.** `entitiesRead(pipeline)` walks the inlet ports a pipeline's steps
   read; each event declares what it `carries`, an action carries `ACTION_CARRIES`, a cadence its
   moment's entities. `fitOf(pipeline, trigger)` answers in words. The host re-checks every
@@ -1312,11 +1425,30 @@ and written nowhere.
   recorded on a definition at define time (`definitionFindings`) and said by the door's
   `validate()` as a warning (`exposed template`). A schema in a `template` or `variables` slot is
   matched by slot kind (any key); a genre's or ruleset's field, which has no slot, is matched by
-  key (`template`, `templates`, `variables`), and a genre or ruleset says nothing at define time.
+  key (`isTemplateSetting`: `template`, `templates`, `variables`, not sourced from a connection).
+  A genre or ruleset says nothing at define time; its warnings are `genreWarnings` (2026-11-18:
+  a genre field's reach defaults to `owner`, so an unmarked one warns too; carried by
+  `declarationFindings().warnings`; its remedy is `reach: 'admin'`, since dropping the reach leaves
+  the default) and `rulesetDocumentWarnings` (§1g). The CLI prints each as
+  `W_TEMPLATE_EXPOSED`; the app's install report carries both, and core's genre settings
+  cascade (`sessions/exposure.ts` `resolveGenreSettings`) gives such a genre field `admin` reach
+  by the same `isTemplateSetting`, so a session's owner never sees it.
   **Cannot be closed:** a plain `string` in a `parameters` slot on a step that calls no model.
   Conformance C36 counts only errors, so a template exposure is not a failure there. The app derives the session's settings
   form from what is registered (`sessions/settingsForm.ts`, `sessions:settingsForm` /
   `sessions:updateSetting`), and the start form's asks from the preset (`PresetRow.asks`).
+- 🚧 **A prompt filed under a pipeline (PR3, 2026-11-18).** A prompt row is offered by the steps
+  whose pool it is in; `pipeline_prompts.created_for_spec_id` files it under one pipeline, whose
+  steps then offer it to the session's owner while every other pipeline stops offering it (null:
+  administrators only — `promptsOffered`, `entities/prompts.ts`). A package says it with
+  `PromptDecl.forPipeline` (a versionless spec id): `promptFindings` refuses one in the package's
+  own namespace that the package does not declare and accepts another package's (never a
+  requirement); the app resolves it to the local spec id in `writeTemplateSeed`
+  (`boot/registrySync.ts`) on every sync, null when that pipeline is not installed. Core's own rows
+  are filed by `boot/seedPrompts.ts` (`CorePromptSeed.createdForSpec`) every boot. A shipped row's
+  pipeline is its source's; an administrator files the pub's own prompts (a copy, or one made in
+  Admin › Prompts) through `pipelines:libraryUpdatePrompt` / `libraryClonePrompt`
+  (`createdForSpecId`), refused for a pipeline with no step on the prompt's pool.
 - **Routines.** A routine starts through `core:inlet/routine@1` (`session`, `routine`, `cause`,
   `ruleset`). The host emits the session moments `turn-ended`, `round-ended`, `scene-opened`,
   `scene-closed` and `story-clock-moved` (off the ledger), evaluates each routine's cadence only
@@ -1327,13 +1459,8 @@ and written nowhere.
   runs-in-a-row cap (system ≥ user ≥ routine) and after a restart until an interaction (R21).
   Runs record `pipeline_runs.trigger_family`, and the model queue serves interactive work, then
   events, then routines (A13). A routine acts as the session's owner (A14).
-  🚧 A genre that declares `shape.turnSeatChanges: true` gets `turnSeatChanges` (`TurnSeatChange[]`:
-  `ref`, `seatKind`, `castMemberId`, `change`) on `turn-ended` and on the routine's `cause` — the
-  seats added, removed or changed since the previous turn of that lane (the ledger ids after that
-  turn's line landed, through this line's; `member-added` / `member-removed` / `cast-changed`
-  netted per seat, a reorder not counted); `[]` when none, absent when the genre does not opt in.
-  A pass over them registers with `register(afterEachTurn(), pass, { allowStacking: true })` so a
-  skipped firing never loses a turn's list.
+  Each story channel (`lore: 'story'`) keeps its own turns and rounds, and `round-ended` names its `lane`; `session.round` stays `main`'s and `session.rounds.<channel>` (`sessionOf(genre).rounds('<channel>')`) reads another story channel's round by name — absent for a channel that is not one.
+  🚧 The scenes routine (`core:spec/scene-boundaries`) walks each story lane with that lane's own rounds, and each `SceneBoundary` names its `channel`; `propose-scene-cue@1` with no `channel` places the cue on the lane the line `at` is on. An opening scene (`scenes.first`), a time action's marker and the judged scene check stay on `main`; one place key serves the session, so a place change can begin a scene on every story lane. The round tick (`core:spec/round-tick`) moves the clock only when `main`'s round ends (`when: { on: 'event.lane', equals: 'main' }`, CP9); a genre's own routine or event on another channel may still move the clock.
   🚧 The scene summaries routine (`core:spec/scene-summaries`, `sceneSummariesSpec`, registered on
   `everyNRounds({ n: 2 })`, `minAge: 0`) names the one scene due a summary with the query
   `core:query/scene-summary-due@1` (a scene on `main` that ended `depth` rounds ago, default 6,
@@ -1342,6 +1469,55 @@ and written nowhere.
   with `summary_origin = 'routine'` and never settles; under Review it waits as a person's would.
   A step's `expose.purpose` is allowed on any step of a pipeline that calls no model at all, and
   only on a model call in one that does (checked in `build()` and by `validate()`).
+- 🚧 **A routine-log line in the Runs widget: `SessionRunV1.routineKind` (RGN9, 2026-11-20).** A
+  routine's skip, pause or note is stored as a halted routine run with no steps; the host answers it
+  in `session-runs` with `routineKind` `skipped` · `paused` · `remarked` (the same words as
+  `RoutineLogEntryV1.kind`) and its sentence in `haltReason`. Absent on a run, a routine's included.
+  The widget reads such a row with the routine log's words (`routineLogOutcomeWords`,
+  `@serene-pub/core-catalog/session-runs`), never as Stopped, with no steps and no duration.
+- 🚧 **Writes in order across runs: `RunOptions.writeAfter` (2026-11-20).** The host hands a run
+  promises; every write-class outlet of that run (`effects: 'write'`) waits, before it starts,
+  until all have settled, resolved or rejected (an earlier run's failure is its own). Reads, prompts
+  and model calls do not wait, and the wait is not execution: no timeout clock runs on it. Absent or
+  empty, nothing changes. For a routine group run *Side by side*, the host starts every member at
+  once and gives each the earlier members' "finished or parked" promises, so writes land in
+  declared order while model calls overlap. Limits:
+  - **Reads are not ordered.** Only write-class outlets wait, so a routine that reads what an
+    earlier member writes needs *One after another*.
+  - **A parked run releases the gate.** The host settles a member's promise when it parks at
+    review, so a later member's writes land before the parked one's.
+  - **A Stop takes effect when the gate opens.** The wait does not watch `cancelSignal`; a run
+    stopped while waiting ends cancelled once released, with no write.
+  - **A detached child run escapes the gate.** `core:outlet/summarize-finished-scene@1` is
+    `effects: 'write'`, so the outlet itself waits at the gate; its host half
+    (`startRoutineSceneSummary`, the app's `sockets/scenes.ts`) is to start the genre's summarizer
+    as a run of its own root and return at once. That run carries no `writeAfter`, and the
+    member's promise settles when the member's run finishes, before the summary is written; so a
+    later member's writes do not wait for the summary.
+  - A step that applies state itself
+    (`core:task/set-state@1`) is not put in order side by side; two routines that both change
+    state belong in a group that runs one after another.
+- 🚧 **Routine groups (2026-11-20).** Routines that share one cadence, one `when`, one stacking
+  switch and one run limit (owner RG1, RG2, RG3, RN1). `routineGroup(cadence, { key, label?, when?,
+  allowStacking?, caps?, run? })` declares one (`key` a slug; `run` is `'sequential'`, the default,
+  or `'parallel'`); `register(group, pipeline, opts)` makes a member: it keeps `order`, `mode`,
+  `values`, `minAge` and `label`, its trigger is the routine group's cadence and its key is the one
+  the cadence alone derives, so every stored key stays. `RegistrationDecl.group` holds the routine
+  group's key and is absent on a routine with none. A genre states them in
+  `GenreDefaults.groups`; a preset in `groups`, `changeGroups` (a `RoutineGroupChange` per key) and
+  `change: [{ of, group }]`. `effectiveRoutineGroups(genreGroups, presetChanges, sessionChanges)`
+  sits beside `effectiveRegistrations` and layers the same way. The host's obligations: call
+  `routineGroupFindings(effective registrations, effective routine groups, ctx)` in its whole-list
+  pass beside `registrationFindings` (which stays per registration). It emits ten laws: the five
+  routine group laws (`routine group`, `routine group duplicate`, `routine group member`,
+  `routine group unknown`, `routine group empty`) and, for a group's own fields, the reused `cadence options`,
+  `cadence clock`, `registration caps`, `registration when` and `registration label`; a host that
+  filters findings by law must admit all ten. Fire a routine group as one
+  unit on the routine group's cadence (a member a preset places keeps its own trigger, and the
+  routine group's cadence governs); keep one cadence counter and one run limit per routine group
+  (RG2, so `caps` is valid on any cadence); read a routine with no `group` as a routine group of
+  one. An older host that ignores `groups` runs each member as a routine of its own on the trigger
+  it carries. `run: 'parallel'` and write order: see `RunOptions.writeAfter` above.
 - **Conformance.** C35 (every shipped registration fits), C36 (no plumbing reaches a member) and
   C37 (every preset is one level on one genre, one default per genre) judge a host's
   `shipped()` catalogue — pass its `pipelines` too, or C35 and half of C36 say what went
@@ -1462,8 +1638,7 @@ and written nowhere.
   filters on `enabled !== false`, as the Dungeon Crawler's `liveSeats` does.
 - **`characters.v1`** gives a benched persona seat `benched: true`, as it does a character seat; the
   `characters` template variable holds a card only for seats in play, plus the speaker.
-- **Seat changes.** A bench or bring-back is a `cast-changed` event and, for a genre declaring
-  `turnSeatChanges: true`, a `TurnSeatChange` with `change: 'enabled'`.
+- **Seat changes.** A bench or bring-back is a `cast-changed` event.
 
 ## 1n. Earlier scenes in the reply's prompt (2026-11-12)
 
@@ -1478,7 +1653,10 @@ and written nowhere.
   block has its own share of the budget; the oldest are left out first. No line is cut because a
   summary exists. Seamless by default, no setting: a genre opts in by wiring the query.
 - **`core:query/earlier-scenes@1`** (`C.earlierScenes`, *Earlier scenes*). In: `scope`, `budget`
-  (`$.contextBudget.available`, like `session-history`'s). Param `share` (default 0.15, `0`–`1`,
+  (`$.contextBudget.available`, like `session-history`'s), and the optional text `channel` (the story
+  channel whose earlier scenes are read; absent, `main`; the host reads only scenes on that story
+  lane, so one channel's summaries never enter another's block; a channel that is not a story
+  channel of the session reads as `main`). Param `share` (default 0.15, `0`–`1`,
   *Share — earlier scenes*). Out `main`: `{ maxTokens: number | null, scenes: Array<{ sceneId,
   name, summary, firstLineId }> }`: the eligible scenes **as data**, in story order (by where each
   starts: its opening line, else its smallest selected line), at most the newest 200;
@@ -1594,9 +1772,9 @@ and written nowhere.
   day with none of this session's scenes (written by
   hand, or by another session) is untouched. Two assumptions: a fully attended day keeps its whole
   text, including scenes other sessions of a shared lorebook compiled into it (they are not judged);
-  a replaced day is at most twice the day's own text in length: when the summaries are longer the
-  day keeps them from its start, in story order, and drops from the end (the first scene's summary
-  is always kept whole), and the notes say *cut short*. The judgement is made once, in the host's
+  a replaced day keeps every attended scene's summary, in story order, with no length cap of its own
+  (a replaced day larger than its share of the history part of the prompt is dropped whole by the
+  ranker, never shortened; its receipt says how many tokens it needed and how many its share had left). The judgement is made once, in the host's
   lore read, so it holds however the day is found (the History step's keywords, search by meaning,
   entity search, the triggers read, keyword chains, a link's far end, the core tools); the host takes
   the value from the query that asked (`speakerInCast: false` in that read's `params` reaches the host
@@ -1609,6 +1787,17 @@ and written nowhere.
   false }))`, or a preset, a genre registration), as `knownToSpeaker`; a top-level `speakerInCast` in
   the node's config is read by nothing. The app implements it in one module,
   `sessions/speakerInCast.ts`. It stands beside firsthand (⏳), which is unchanged.
+- **What a character remembers: the `speakerMemory` param** (🚧 ★; name and label provisional;
+  boolean, default `true`, label *Read as the speaker remembers*; cm-1-w4, 2026-11-19) on every read
+  that carries `speakerInCast`, declared right after it. On, a speaking character whose cast version
+  has a Memory reads as of it: the lore read applies its *Remembers as of* line and date, and
+  `earlier-scenes@1` leaves out the scenes before its *Nothing before*. The host reads the
+  relationship and link reads at the same line and date (`relationships-perspectives@1` and
+  `relationships-known@1` declare it too, last, with no `speakerInCast`; off, they read the ties as the session does). Off, the speaker reads as the
+  session does. The host takes the value from the query that asked, as `speakerInCast` (`speakerMemory:
+  false` in that read's `params`; absent means on); a lorebook with its Timeline off, and a turn no
+  single character speaks, are not affected either way. The app judges it in
+  `sessions/speakerMemory.ts` and gathers it into one panel switch per pipeline.
 - **What a character does not know: the `knownToSpeaker` param** (🚧; boolean, default `true`,
   label *Only what the speaker knows*) on ten reads: `core:query/world-lore@1`,
   `character-lore@1`, `history-entries@1`, `lorebook-triggers@1`, `lorebook-entries@1` (and its
@@ -1688,6 +1877,13 @@ and written nowhere.
   `real-calendar` (*The real calendar*, Monday-first, bare year number). A book stores its own copy of
   a calendar, never a link to a preset: existing books keep the rule they stored, and `twelve-months`
   is still every 4 years, unchanged.
+  🚧 The rule may continue with `more` (the levels after `keepEvery`, each a multiple of the one
+  before), at most `STORY_LEAP_MAX_LEVELS` (8) levels in all; `storyLeapLevels(rule)` lists them. The
+  last level that divides a year decides: an odd-numbered level adds the day, an even-numbered one
+  takes it away. The `storyCalendar` variable's `leap` carries `furtherLevels` (🚧,
+  `{ every, addsLeapDay }[]`, levels 2 and after) for a layout, beside `skipEvery`, `keepEvery` and
+  `more`. A host spells the calendar's month names for the story clock in `StoryClockV1.months` (🚧),
+  which Chronicle's *Move the clock* form lists; absent when the book has no calendar.
 - **Whether the session keeps a timeline: `SessionSettingsV1.timeline`** (🚧 tl-2a, 2026-11-16;
   name awaiting the owner). A boolean on the settings document (`$.input.session.timeline`, the
   `session-settings@1` re-read, a script's `session` extra; never the widget projection): the
@@ -1755,6 +1951,86 @@ and written nowhere.
   Precedence (D39, 2026-11-16): a hand tie always wins for its pair over every other tie, however
   dated; of two hand ties the nearer (the session's notes, then the line's steps), then the newest
   id; with none, the later date, the nearer line, then *kept from*.
+
+## 1q. Genre provisos — the fields core enforces play rules from (2026-11-20)
+
+🚧 Owner ruling G3D (2026-11-18). Every name is provisional.
+
+- **`SessionShape.provisos`** (`GenreProvisos`, `sdk/src/provisos.ts`): `turnKeeping`, a boolean
+  field (on = nobody deletes the latest turn); `sheetLatitude.owner` / `.player`, enum fields over
+  `SHEET_LATITUDES`; `itemMoveLatitude.owner` / `.player`, enum fields over
+  `ITEM_MOVE_LATITUDES`; `toolKinds`, a `string[]` field. Each value is the key of one of the
+  genre's own `shape.fields` or of a value it pins in `settings`. `genre()` refuses a bad
+  declaration (`assertProvisos`); `genreWarnings` warns about a field spelled like a core key the
+  genre does not name (`provisoWarnings`).
+- **The host reads only through `provisoFieldOf(genre, proviso, side?)`** (app
+  `pipelines/entities/genreProvisos.ts`): the turn delete (`sessionKeepsEveryTurn`), the hand-edit
+  judge (latitude, item moves, whether players see the two settings), the web and write tools
+  (web tools also need the genre's `family: 'assistant'`), and the preset switch that clears the
+  tool kinds. A guard test refuses a literal core field key anywhere else in the app (the two
+  stored-data mappers excepted). A rule the genre names no field for does not apply.
+- ⏳ A genre with no `provisos` (a stored plugin genre declared before them) answers core's own
+  spellings — `keepEveryTurn`, `ownerSheetLatitude`, `playerSheetLatitude`, `ownerItemMoves`,
+  `playerItemMoves`, `tools` — and the session's cascade decides the value (its fields, its
+  settings, a preset's pin), exactly as before `provisos`. Nothing is written: a stored genre is
+  read as it is, and a second boot changes nothing. All five core genres declare `provisos` (the
+  Guide `{}`), so none of them takes this path.
+
+## 1r. Prompt shaping — a field the genre's pipelines read (2026-11-21)
+
+🚧 Owner ruling G3D (2026-11-18) and the 2026-11-15 ruling (a genre-specific setting is a node,
+never a helper option). Every name is provisional.
+
+- **Show outcomes is wired, not spelled.** `core:query/session-history@1` takes the in-port
+  `outcomeNumbers`: wired, `false` reads each outcome row as its result in words
+  (`metadata.diceWords`, stamped on every outcome row whatever the setting), anything else reads
+  the rows as written. Each read's own wire decides; the rows are never changed. The Lair wires it
+  on every history read of every spec it registers, from a `core:script/read-path` step reading
+  its own field; `answerFormSpec`, `turnOrderSpec` / `narratorTurnOrder` and the reckoning
+  routine take `outcomeNumbersFrom` (the genre's field key) and wire theirs (★ with the owner: a
+  helper option, against the 2026-11-15 ruling — may give way to a node the genre places). The app's binding
+  passes the wired value to the host's history read (`outcomeNumbers`), which uses it.
+- ⏳ **An unwired read reads the session's `showDice` field** (app `messages/diceWords.ts`
+  `diceHidden`, the one fallback module; a guard test refuses the literal anywhere else in the
+  app): a plugin genre's spec from before the in-port, or an administrator's frozen copy of a core
+  spec, keeps what it did. Nothing is written; a second boot changes nothing.
+  `declarationFindings` warns about each registered pipeline of a genre with a `showDice` field
+  that reads history unwired. Retires with 0.7.
+- 🚧 ★ **Core's own keys, read by spelling** (each "stays" is with the owner): `characterDetail` (the host's cast read carries
+  it, and the session's settings document resolves that read with no pipeline to wire it from),
+  `authorsNote` (a core feature: its widget, socket and writer, and the context template's
+  `{{#with ../authorsNote}}`), and `narratorInterjections` for the cause the host stamps on the
+  narrator's unprompted line (`metadata.turnCause`, the host's fact by ★T-1). Whether the narrator
+  speaks stays the turn-order spec's.
+
+## 1s. A spoken line is an ordered list of files (2026-11-24)
+
+🚧 Owner CF2 and CF5 (2026-11-23: "save the pieces as separate files in order and play them in
+order"; "They don't have to be separate files per line, that's up to the pipeline"). Every name is
+provisional; every change is additive under `@1`.
+
+- **`core:oracle/speak@1` publishes `media`** (`S.mediaList`): every file of the line in play order.
+  The host's effect makes one file per voice/inflection group, joins a group's pieces (the service
+  input limit's split) inside its file, and bakes the `gapMs` pause into each group's WAV as
+  trailing silence, every group but the last; a group whose pieces cannot be joined is one file per
+  piece. `main` / `audio` stay `S.audio` and carry the first file. The requests are unchanged byte
+  for byte: only what happens to the answers moved.
+- **`core:outlet/attach-audio@1` takes `media`** (`S.mediaList`): non-empty, it is the take, in
+  order; absent or empty, `audio` alone is a one-file take, as every earlier spec wires it. The
+  host commits the whole take in one transaction (with `replace`, the line's earlier spoken parts
+  go; the new parts land; `metadata.spoken` is written with `assetIds`, the attached files in
+  order), deletes the earlier files after the commit, and announces the row once. A wired `speak →
+  attach` that passes only `audio` keeps only the first file of a several-voice line: wire `media`.
+- **The cue map**: a span's `assetIndex` names the file it sits in (`SpokenMeta.assetIds[i]`),
+  its `startMs` / `endMs` inside that file; absent reads as the first. A record without `assetIds`
+  (a line spoken before the list existed) reads as the line's newest `core:audio` part, so stored
+  lines play unchanged: nothing is rewritten, no boot pass.
+- **The player** is the host `audio` element's `playlist` (host elements 1.10): one element, the
+  page moving it from file to file in its own `ended` handler (a fresh element per file would be a
+  play nobody pressed, which phones refuse). The events' detail adds `playlistIndex` and
+  `playlistLength`; the moves between files are not delivered, so `ended` arrives once.
+- **Not built**: progressive attach (the take lands at the end of the run), streaming, a
+  persistent audio source. One sound at a time still pauses every `audio` and `video` on the page.
 
 ---
 
@@ -1847,10 +2123,11 @@ uses a lowercase `seam` header so the census test does not read it.)
 | **Variable layouts**: a package's renderers for a variable, each named by a layout reference `<owner>/<slug>@<major>` | `variableLayout()`, `VariableLayoutInput`, `TemplateSeed.slug`, `parseVariableLayoutReference` @experimental | Core's shipped and automatic layouts, stamped `core/<slug>@<major>` at boot. A package's own, under `templates` with `kind: 'variables'`, referenced as `<plugin id>/<slug>@<major>`; the template check's `layout` helper and filter name one in a context template | `sdk-tests/variableLayouts.test.ts` › `builds the seed for a plugin variable, kebabing a camelCase name` · `sdk-tests/variableLayouts.test.ts` › `parses good references` · `serene-pub/src/lib/server/pipelines/boot/layoutReferences.int.test.ts` › `gives a declared layout <owner>/<the id's name>@<the id's major>, and an automatic one <owner>/json@<variable major>` |
 | **A preset's variable layouts**: one layout per variable a preset states for its sessions | `PresetDecl.variableLayouts`, `PresetInput.variableLayouts`, `presetVariableLayoutFindings` @experimental | The app's `session_presets.variable_layouts`, written at install for a declared preset and from the preset form for a pub's; a reference no layout goes by is skipped and named on the presets list | `sdk-tests/presetVariableLayouts.test.ts` › `refuses a bad reference, naming the preset, key and value` · `sdk-tests/presetVariableLayouts.test.ts` › `accepts a reference to a layout nobody installed` · `serene-pub/src/lib/server/plugins/presetVariableLayouts.int.test.ts` › `lands in the column at install, a layout nobody installed accepted` |
 | **Registrations**: an event, an action or a cadence runs a pipeline | `register()`, `RegistrationDecl`, `registrationFindings`, `fitOf` @experimental | Core's five genres' defaults (`coreGenres()`), the app's `registrations` rows and its door (`registrationDoor`). A package's genre defaults and presets | `sdk-tests/registrations.test.ts` › `registrationKeyOf is pure and agrees with register()` · `sdk-tests/fit.test.ts` › `the ruled sentence: a reply reads the speaker; scene-opened carries none` · `sdk-tests/coreGenreDefaults.test.ts` › `every genre states its defaults, and every preset is changes on them` · `sdk-tests/conformance.test.ts` › `C35–C37 · the layering laws: core’s catalogue passes, and a catalogue that breaks each fails in words` |
-| **Cadences**: when a routine is due | `coreCadences`, `definePluginCadence`, `cadenceDue`, `simulateCadence` @experimental | Core's ten cadences, evaluated natively by the app; a plugin's through `core:script:cadence/due@1` in the sandbox | `sdk-tests/cadences.test.ts` › `every core cadence has a stable id, options as fields, the moments it wakes on and what it carries` · `sdk-tests/cadences.test.ts` › `the plugin cadence script kind is a verdict` · `sdk-tests/genreSeatChanges.test.ts` › `a genre’s shape.turnSeatChanges` |
+| **Cadences**: when a routine is due | `coreCadences`, `definePluginCadence`, `cadenceDue`, `simulateCadence` @experimental | Core's ten cadences, evaluated natively by the app; a plugin's through `core:script:cadence/due@1` in the sandbox | `sdk-tests/cadences.test.ts` › `every core cadence has a stable id, options as fields, the moments it wakes on and what it carries` · `sdk-tests/cadences.test.ts` › `the plugin cadence script kind is a verdict` |
 | **Settings exposure**: what reaches a session's owner | `FieldDecl.reach`, `fixedAtStart`, `setting()`, `resolveExposure` @experimental | The app's derived settings form (`sessions/settingsForm.ts`) and start asks | `sdk-tests/exposure.test.ts` › `values follow the chain; the owner sees an owner-reach setting nobody locked` · `sdk-tests/exposure.test.ts` › `a lock stops every layer below; a locked setting is the admin’s to read` |
+| **A prompt filed under a pipeline**: a package's prompt row offered to session owners on one pipeline's steps | `PromptDecl.forPipeline`, `promptFindings` @experimental | The app's template sync, which resolves the id to its local spec (`boot/registrySync.ts` `writeTemplateSeed`), and `promptsOffered` | `sdk-tests/announce.test.ts` › `an own-namespace pipeline the package does not declare refuses` · `sdk-tests/announce.test.ts` › `another package's pipeline is accepted and is not a requirement` · `serene-pub/src/lib/server/pipelines/boot/pluginTemplates.int.test.ts` › `is offered to a session owner on that pipeline, and to nobody once the plugin is switched off` |
 | **Turn strategies** | `TurnStrategyPin`, `turnOrderSpec` @public · the pins (`C.turnRoundRobin`, …) @experimental | Round robin, round robin by user (`turn-user-split`), random, scripted, manual and narrator, plus the model path's advise oracle (`turn-advise`). A package's own strategy | *round robin*: `serene-pub/src/lib/server/pipelines/runtime/turnStrategies.test.ts` › `lists everyone who has not spoken since the person did, in candidate order` · *by user*: `serene-pub/src/lib/server/pipelines/runtime/turnStrategies.test.ts` › `narrows to the last sender's own candidates` · *random*: `serene-pub/src/lib/server/pipelines/runtime/turnStrategies.test.ts` › `prepares exactly one entry, and the same one for the same seed` · *scripted*: `serene-pub/src/lib/server/pipelines/runtime/turnStrategies.test.ts` › `takes the chain's order, marking what it changed` · *manual*: `serene-pub/src/lib/server/pipelines/runtime/turnStrategies.test.ts` › `manual prepares nothing, whatever the history` · *narrator*: `serene-pub/src/lib/server/pipelines/runtime/turnStrategies.test.ts` › `narrator prepares one entry in nobody's name after a person's line` · *advise*: `serene-pub/src/lib/server/pipelines/runtime/turnAdvise.int.test.ts` › `turnMode model: the model's order stands, via model, and the receipt names the oracle` · *package*: `sdk-tests/packageConformance.test.ts` › `C32 and C33 pass on a strategy that fits core’s chat turn order and behaves as a hook` |
-| **Swaps**: definitions a person may put in a node's place | `expose.swaps`, `SwapContribution` @experimental | Chat's five turn-strategy swaps. A package's swap contributions onto another package's spec | `sdk-tests/modderPass.test.ts` › `swaps land on the built node and in the document as definition ids, pin never repeated` · `sdk-tests/modderPass.test.ts` › `announce().swaps() lands on the document, the definition as its id` · `serene-pub/src/lib/server/pipelines/runtime/turnAdvise.int.test.ts` › `the order names the strategy that ran — a pub-scope swap included (A7r)` |
+| **Swaps**: definitions a person may put in a node's place | `expose.swaps`, `SwapContribution` @experimental | None in core (a session picks a turn order option, §1e). A package's spec that offers swaps; a package's swap contributions onto another package's spec | `sdk-tests/modderPass.test.ts` › `swaps land on the built node and in the document as definition ids, pin never repeated` · `sdk-tests/modderPass.test.ts` › `announce().swaps() lands on the document, the definition as its id` · `serene-pub/src/lib/server/pipelines/entities/bindings.int.test.ts` › `offers the pin first, then the node's declared swaps, read off the registry` |
 | **Event listeners** | `eventListener()` @public · `EventListenerDecl` @experimental | The app's event host fans each core event out to the plugins listening for it | `serene-pub/src/lib/server/plugins/eventHost.test.ts` › `runs every subscriber of an event, in dispatch order` · `serene-pub/src/lib/server/plugins/eventHost.test.ts` › `keeps a thrown subscriber from touching its sibling's result` |
 | **Package events** | `defineSessionEvent`, `ExtensionDecl.events` @experimental | A package's own session events, recorded by its pipelines and heard through the session-event inlet | `sdk-tests/customEvents.test.ts` › `registers it, so a lock may name it; core ids and bad ids are refused` · `sdk-tests/customEvents.test.ts` › `the receipt names the event the write caused; a write that wrote nothing causes nothing` |
 | **Lifecycle callbacks** | `lifecycleCallback()`, `LIFECYCLE_MOMENTS`, `LifecycleMoment`, `LifecycleUpdateInput` @experimental | The host calls `startup` at boot, `enable` after a switch on, `disable` before a switch off, `update` on a replaced bundle's first run, `uninstall` before removal and `shutdown` during graceful shutdown. `load` has no caller (see [Gaps](#5c-gaps)). The compiler refuses `sidecarSpawn` and `scheduled` as not supported yet | `serene-pub/src/lib/server/plugins/SandboxManager.test.ts` › `calls a lifecycle hook as (input, ctx) on both backends` · `serene-pub/src/lib/server/plugins/SandboxManager.test.ts` › `lifecycle calls bypass the ready-gate and record as lifecycle` · *enable*: `serene-pub/src/lib/server/plugins/lifecycle.int.test.ts` › `enable fires once, after the switch, with an empty input` · *disable*: `serene-pub/src/lib/server/plugins/lifecycle.int.test.ts` › `disable fires once, before the switch, while still registered` · *update*: `serene-pub/src/lib/server/plugins/lifecycle.int.test.ts` › `update fires once, on the replaced bundle's first enable, with both versions` · *uninstall*: `serene-pub/src/lib/server/plugins/lifecycle.int.test.ts` › `uninstall fires once, before the row is removed` · *shutdown*: `serene-pub/src/lib/server/plugins/lifecycle.int.test.ts` › `shutdown fires once per registered plugin, then the manager is torn down` · *bounds*: `serene-pub/src/lib/server/plugins/lifecycle.int.test.ts` › `enable and disable still switch; uninstall still removes; shutdown still returns` · *dropped moments*: `sdk-tests/plugin.test.ts` › `a lifecycle callback for sidecarSpawn or scheduled is refused as not supported yet` |
@@ -1939,3 +2216,115 @@ as the `fix`. Both read `removedNodeDefinitionSentence`, so the sentence lives o
 > with. Write into the session's lorebook instead, or start a new session with that lorebook.
 
 `writes.library.sessions` stays declared (a published name) but nothing reads it since this removal.
+
+### `turnOrderSpec({ swaps, advise, events })` — removed (TN4, 2026-11-18)
+
+**Why.** A genre's turn order is a set of options on Turn order asked, one pipeline each (§1e),
+not one pipeline with a strategy swapped in, a `decide` junction for the model path and a list
+of events it is bound on. An option's causes are its registration's `when`, not its document.
+
+**Old → new.** Drop `swaps`: register one option per strategy. Drop `advise`: the model option is
+`modelTurnOrder(genre, { id })` (node `advise`). Drop `events`: put the ids in the registration's
+`when`. `strategy` takes a task pin or an oracle pin; `sessionSettings: true` marks `pool` and
+`mentioned` for session settings (what `swaps` implied).
+
+```ts
+// Before: one document, bound on every event, strategies swapped in.
+const doc = turnOrderSpec({ id: 'acme.rp:spec/tavern-turn-order', genre: tavern,
+  events: [sessionEvents.messageCompleted], strategy: C.turnRoundRobin, swaps: [C.turnRandom] })
+
+// After: one option per strategy, registered once on Turn order asked.
+const roundRobin = roundRobinTurnOrder(tavern, { id: 'acme.rp:spec/tavern-turn-order', sessionSettings: true })
+const random = randomTurnOrder(tavern, { id: 'acme.rp:spec/tavern-turn-order-random', sessionSettings: true })
+const when = { on: 'event.asked', in: [eventIdOf(sessionEvents.messageCompleted)] }
+register(coreEvents.turnOrderAsked, roundRobin, { label: 'Round robin', when, default: true })
+register(coreEvents.turnOrderAsked, random, { label: 'Random', when })
+```
+
+### `turnStrategyNode({ advise })` — removed (TN4, 2026-11-18)
+
+**Why.** The strategy node's key no longer depends on a model path: a task pin is the node
+`strategy`, an oracle pin the node `advise`.
+
+**Old → new.** Name the key: `'strategy'`, or `'advise'` for the model option.
+
+```ts
+// Before
+.scripts(turnStrategyNode({ advise }), chain)
+// After
+.scripts('strategy', chain)
+```
+
+### `TURN_ORDER_EVENTS`, `TURN_ORDER_NARRATOR_EVENTS` — removed (TN4, 2026-11-18)
+
+**Why.** A genre states its causes in its option's `when`, over `event.asked`; no shared list of
+events a spec is bound on exists.
+
+**Old → new.** List the ids in the genre's own constant and read them in `when`.
+`DUNGEON_CRAWLER_TURN_ORDER_EVENTS` stays (the same six events).
+
+```ts
+// Before
+events: [...TURN_ORDER_EVENTS, sessionEvents.annexChanged]
+// After
+when: { on: 'event.asked', in: [sessionEvents.messageCompleted, sessionEvents.annexChanged] }
+```
+
+### `TurnOrderHandle.events`, `TurnOrderHandle.strategyNode` — removed (TN4, 2026-11-18)
+
+**Why.** A handle holds options; each option has its own causes (`when`) and its own strategy
+step (`strategy`, the definition id it pins).
+
+**Old → new.** Read `handle.options`: each `{ spec, build, label, strategy, when, default? }`.
+
+```ts
+// Before
+for (const id of handle.events) register(eventOf(id), handle.build())
+// After
+for (const o of handle.options) register(coreEvents.turnOrderAsked, o.build(), { label: o.label, when: o.when })
+```
+
+### `TURN_STRATEGY_NAMES` — removed (TN4, 2026-11-18)
+
+**Why.** The names map was a copy for the widget's bundle; the one reader is `turnStrategyName`.
+
+**Old → new.** Call `turnStrategyName(strategyId, t)` from `@serene-pub/core-catalog/turn-order`.
+
+```ts
+// Before
+const name = TURN_STRATEGY_NAMES['core:task/turn-random']
+// After
+const name = turnStrategyName('core:task/turn-random@1', t)
+```
+
+### `TURN_MODE_FIELD` and the `turnMode` field; `AUTO_ADVANCE_FIELD`'s `off` · `next` · `round` — removed (TC1, TN4, 2026-11-18)
+
+**Why.** The model deciding who speaks is a turn order option (`modelTurnOrder`), not a genre
+field. Auto-advance is an on / off switch, and how far "on" runs is the genre's own second key,
+so core has no silent default.
+
+**Old → new.** Drop `turnMode`; register `modelTurnOrder` on Turn order asked. Declare
+`AUTO_ADVANCE_FIELD` (a boolean, on by default) and state how far it runs: declare your own
+`autoAdvanceRuns` field (`next` · `round`), or pin it in the genre's `settings`. A genre that
+declares the switch and states no extent fires nothing, and a genre that never declared
+Auto-advance is off; in both the session's owner is told.
+
+```ts
+// Before
+fields: { autoAdvance: { ...AUTO_ADVANCE_FIELD, default: 'round' }, turnMode: TURN_MODE_FIELD }
+// After
+settings: { autoAdvanceRuns: 'round' },
+shape: { fields: { autoAdvance: AUTO_ADVANCE_FIELD } },
+```
+
+**What a build and an install say.** `genreWarnings` (through `autoAdvanceWarnings`) warns, and
+never refuses, for a genre with no `autoAdvance` field and for one that declares it and states no
+extent. The CLI prints each as `W_AUTO_ADVANCE`; the app's install report carries them.
+
+> This genre declares no Auto-advance, so nothing starts by itself in its sessions; the session's owner is told so on the Turn line. Declare the field to offer the switch.
+
+> This genre declares Auto-advance and says nothing of how far it runs, so it never fires; the session's owner is told so on the Turn line. Pin autoAdvanceRuns in the genre's settings, or declare it as a field to offer the choice.
+
+The CLI's `W_AUTO_ADVANCE` also warns (🚧) when a genre pins `autoAdvanceRuns` in its settings and its create pipeline's own `genre` block omits it or states another value: a session resolves its settings from the create row's block, so state `settings: <your genre>.settings` there too.
+
+**A pipeline with no name.** The CLI warns `W_PIPELINE_UNNAMED` (🚧, never refuses) for a pipeline that offers session settings (a node with `expose.session` or `swaps`) and that no registration, in a genre's defaults, a preset or a turn order option, labels: its owner reads the settings card under its slug. Name it with `register(trigger, spec, { label })`.

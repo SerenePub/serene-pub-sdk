@@ -25,7 +25,7 @@
 	import {
 		isSpeaking,
 		readAloudOf,
-		spokenAudioItem,
+		spokenAudioItems,
 		spokenOf,
 		spokenPendingOf,
 		spokenPlaybackOf
@@ -86,7 +86,7 @@
 	const dossier = $derived(conversation?.dossier ?? null)
 	const spoken = $derived(shown ? spokenOf(shown.metadata) : null)
 	const hasAudio = $derived(
-		!!shown && !!spoken && !!spokenAudioItem(mediaStripItems(shown.parts, shown.activeRevisions ?? { "0": 0 }))
+		!!shown && !!spoken && spokenAudioItems(mediaStripItems(shown.parts, shown.activeRevisions ?? { "0": 0 }), spoken).length > 0
 	)
 	const pendingRaw = $derived(shown ? spokenPendingOf(shown.metadata) : null)
 

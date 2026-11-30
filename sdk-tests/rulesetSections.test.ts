@@ -391,3 +391,13 @@ describe("core's declarations did not move (hash proof)", () => {
 		})
 	})
 })
+
+describe('a ruleset option exposing a template (G7)', () => {
+	test('the sections check accepts it', () => {
+		const props: RulesetProps = {
+			...HOLLOW,
+			options: { fields: { template: { type: 'enum', label: 'Template', members: [{ key: 'a', label: 'A' }, { key: 'b', label: 'B' }], default: 'a', reach: 'owner' } } },
+		}
+		assert.deepEqual(rulesetFindings('jody:ruleset/tpl@1', props), [])
+	})
+})

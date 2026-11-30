@@ -14,9 +14,12 @@ import {
 	storyCalendarProblems,
 	storyDayIndex,
 	storyDaysInMonth,
+	storyLeapLevels,
 	storyTimeOfDayIndex,
 	storyTimeProblem,
+	STORY_LEAP_MAX_LEVELS,
 	type StoryCalendar,
+	type StoryLeapRule,
 } from '@serene-pub/sdk'
 
 const preset = (id: string) => STORY_CALENDAR_PRESETS.find((p) => p.id === id)!.calendar
@@ -181,5 +184,150 @@ describe('the leap rule’s exceptions', () => {
 		assert.deepEqual(out.leap, { every: 4, month: 2, skipEvery: 100, keepEvery: 400 })
 		const old = parseStoryCalendar(withLeap({ every: 4, month: 2 }))!
 		assert.deepEqual(old.leap, { every: 4, month: 2 })
+	})
+})
+
+describe('a rule of one to three levels counts exactly as before', () => {
+	// Literals taken from the code before levels beyond three existed:
+	// over years -200…400, each year's day index of 1 January, then the length
+	// of month 2, folded into a checksum, a sum, and spot values.
+	const checksum = (list: number[]) => {
+		let h = 7
+		for (const n of list) h = (((h * 31 + n) % 2147483647) + 2147483647) % 2147483647
+		return h
+	}
+	const CASES: { rule: object; h: number; sum: number; spots: number[][] }[] = [
+		{
+			rule: { every: 3, skipEvery: 9, keepEvery: 27 },
+			h: 1422749960,
+			sum: 21749320,
+			spots: [[-73417, 28], [-731, 28], [-366, 29], [0, 28], [9496, 29], [145738, 28]],
+		},
+		{
+			rule: { every: 4, skipEvery: 4, keepEvery: 4 },
+			h: 1240368201,
+			sum: 21748763,
+			spots: [[-73416, 29], [-731, 28], [-366, 29], [0, 28], [9496, 28], [145734, 29]],
+		},
+		{
+			rule: { every: 2, skipEvery: 6 },
+			h: 1032147027,
+			sum: 21754097,
+			spots: [[-73432, 29], [-730, 28], [-365, 28], [0, 28], [9499, 28], [145768, 29]],
+		},
+		{
+			rule: { every: 4 },
+			h: 1240368201,
+			sum: 21748763,
+			spots: [[-73416, 29], [-731, 28], [-366, 29], [0, 28], [9496, 28], [145734, 29]],
+		},
+	]
+	for (const c of CASES) {
+		test(JSON.stringify(c.rule), () => {
+			const cal = { ...TWELVE, leap: { ...c.rule, month: 2 } } as unknown as StoryCalendar
+			const idx: number[] = []
+			const len: number[] = []
+			for (let y = -200; y <= 400; y++) {
+				idx.push(storyDayIndex({ year: y, month: 1, day: 1 }, cal)!)
+				len.push(storyDaysInMonth(y, 2, cal))
+			}
+			const all = [...idx, ...len]
+			assert.equal(checksum(all), c.h)
+			assert.equal(
+				all.reduce((a, b) => a + b, 0),
+				c.sum,
+			)
+			const spot = (y: number) => [storyDayIndex({ year: y, month: 1, day: 1 }, cal)!, storyDaysInMonth(y, 2, cal)]
+			assert.deepEqual([-200, -1, 0, 1, 27, 400].map(spot), c.spots)
+		})
+	}
+})
+
+describe('a rule of many levels', () => {
+	const calOf = (leap: object) => ({ ...TWELVE, leap: { ...leap, month: 2 } }) as unknown as StoryCalendar
+
+	// Written independently of the SDK: the last level that divides a year
+	// decides; an even position adds the day, an odd one takes it away.
+	const bruteLeap = (year: number, levels: number[]) => {
+		let last = -1
+		levels.forEach((n, i) => {
+			if (year % n === 0) last = i
+		})
+		return last >= 0 && last % 2 === 0
+	}
+	const bruteYearDays = (year: number, levels: number[]) => 365 + (bruteLeap(year, levels) ? 1 : 0)
+	const bruteJan1 = (year: number, levels: number[]) => {
+		let n = 0
+		if (year >= 1) for (let y = 1; y < year; y++) n += bruteYearDays(y, levels)
+		else for (let y = year; y < 1; y++) n -= bruteYearDays(y, levels)
+		return n
+	}
+
+	const RULES: { name: string; rule: StoryLeapRule }[] = [
+		{ name: 'four levels', rule: { every: 4, month: 2, skipEvery: 100, keepEvery: 400, more: [2000] } },
+		{ name: 'five levels', rule: { every: 2, month: 2, skipEvery: 6, keepEvery: 18, more: [54, 162] } },
+		{ name: 'eight levels', rule: { every: 2, month: 2, skipEvery: 4, keepEvery: 8, more: [16, 32, 64, 128, 256] } },
+	]
+	for (const { name, rule } of RULES) {
+		const levels = storyLeapLevels(rule)
+		const cal = calOf(rule)
+
+		test(`${name}: day index of 1 January and the leap month's length, year -200 to 400`, () => {
+			for (let y = -200; y <= 400; y++) {
+				assert.equal(storyDayIndex({ year: y, month: 1, day: 1 }, cal), bruteJan1(y, levels), `jan 1, year ${y}`)
+				assert.equal(storyDaysInMonth(y, 2, cal), 28 + (bruteLeap(y, levels) ? 1 : 0), `February, year ${y}`)
+			}
+		})
+
+		test(`${name}: a day index reads back as its date`, () => {
+			for (let y = -200; y <= 400; y += 7) {
+				const feb = 28 + (bruteLeap(y, levels) ? 1 : 0)
+				const dates = [
+					{ year: y, month: 1, day: 1 },
+					{ year: y, month: 2, day: feb },
+					{ year: y, month: 12, day: 31 },
+				]
+				for (const d of dates) {
+					const i = storyDayIndex(d, cal)!
+					assert.deepEqual(storyTimeOfDayIndex(i, cal), d, `${y}-${d.month}-${d.day}`)
+				}
+			}
+		})
+	}
+
+	test('storyLeapLevels lists the levels and stops at the first absent one', () => {
+		assert.deepEqual(storyLeapLevels({ every: 4, month: 2 }), [4])
+		assert.deepEqual(storyLeapLevels({ every: 4, month: 2, skipEvery: 100 }), [4, 100])
+		assert.deepEqual(storyLeapLevels({ every: 4, month: 2, skipEvery: 100, keepEvery: 400 }), [4, 100, 400])
+		assert.deepEqual(storyLeapLevels(RULES[1]!.rule), [2, 6, 18, 54, 162])
+		assert.deepEqual(storyLeapLevels({ every: 4, month: 2, keepEvery: 400 }), [4])
+	})
+
+	test('the leap rule has at most eight levels', () => {
+		assert.equal(STORY_LEAP_MAX_LEVELS, 8)
+		const nine = { every: 2, skipEvery: 4, keepEvery: 8, more: [16, 32, 64, 128, 256, 512] }
+		assert.deepEqual(storyCalendarProblems(calOf(nine)), ['A leap rule has at most 8 levels.'])
+		assert.deepEqual(storyCalendarProblems(calOf({ ...nine, more: [16, 32, 64, 128, 256] })), [])
+	})
+
+	test('each fault of the further levels gives its sentence', () => {
+		const further = 'Each further level of a leap rule must be a whole number, a multiple of the level before.'
+		const base = { every: 4, skipEvery: 100, keepEvery: 400 }
+		assert.deepEqual(storyCalendarProblems(calOf({ ...base, more: [400] })), [])
+		assert.deepEqual(storyCalendarProblems(calOf({ ...base, more: [1000] })), [further])
+		assert.deepEqual(storyCalendarProblems(calOf({ ...base, more: [800, 1000, 0] })), [further])
+		assert.deepEqual(storyCalendarProblems(calOf({ ...base, more: 'x' })), [further])
+		assert.deepEqual(storyCalendarProblems(calOf({ every: 4, skipEvery: 100, more: [400] })), [
+			'A leap rule can add more levels only after its kept years.',
+		])
+	})
+
+	test('parseStoryCalendar copies more, and drops an empty one', () => {
+		const more = [2000]
+		const out = parseStoryCalendar(calOf({ every: 4, skipEvery: 100, keepEvery: 400, more }))!
+		assert.deepEqual(out.leap, { every: 4, month: 2, skipEvery: 100, keepEvery: 400, more: [2000] })
+		assert.notEqual(out.leap!.more, more)
+		const empty = parseStoryCalendar(calOf({ every: 4, skipEvery: 100, keepEvery: 400, more: [] }))!
+		assert.deepEqual(empty.leap, { every: 4, month: 2, skipEvery: 100, keepEvery: 400 })
 	})
 })

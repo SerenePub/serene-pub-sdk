@@ -7,6 +7,7 @@
  * host.
  */
 import type { RoutineLogEntryV1, RoutineLogV1 } from '@serene-pub/sdk/component'
+import { routineLogOutcomeWords } from '@serene-pub/core-catalog/session-runs'
 
 /** The widget's settings, defaults filled. */
 export interface RoutineLogSettings {
@@ -21,14 +22,6 @@ export function readRoutineLogSettings(raw: unknown): RoutineLogSettings {
 	const r = (raw ?? {}) as Partial<Record<keyof RoutineLogSettings, unknown>>
 	const limit = typeof r.limit === 'number' && Number.isFinite(r.limit) ? Math.min(100, Math.max(5, Math.round(r.limit))) : ROUTINE_LOG_DEFAULTS.limit
 	return { limit, skipped: typeof r.skipped === 'boolean' ? r.skipped : ROUTINE_LOG_DEFAULTS.skipped }
-}
-
-const OUTCOME: Record<RoutineLogEntryV1['kind'], string> = {
-	ran: 'Ran',
-	skipped: 'Skipped',
-	paused: 'Paused',
-	failed: 'Failed',
-	stopped: 'Stopped',
 }
 
 /** "1 entry", "2 messages" — what a run wrote, counted by kind. */
@@ -61,21 +54,12 @@ export interface RoutineLogLine {
 	runId: string
 	name: string
 	kind: RoutineLogEntryV1['kind']
-	/** "Ran", "Skipped: already waiting", "Paused after 12 runs in a row". */
+	/** "Ran", "Skipped: already waiting", "Paused after 12 runs in a row", or a note's own sentence. */
 	outcome: string
 	/** "wrote 2 entries" — a run's, when it wrote anything. */
 	wrote: string | null
 	when: string
 	runNow: boolean
-}
-
-/** A reason that is already its own sentence ("Skipped: …", "Paused …") is the outcome. */
-function outcomeOf(e: RoutineLogEntryV1): string {
-	const base = OUTCOME[e.kind] ?? e.kind
-	const reason = e.reason?.trim()
-	if (!reason) return base
-	if (/^(skipped|paused)\b/i.test(reason)) return reason
-	return `${base}: ${reason}`
 }
 
 export interface RoutineLogView {
@@ -87,15 +71,15 @@ export interface RoutineLogView {
 	empty: string | null
 }
 
-/** The answer, split around the last time anyone played, skipped lines kept or not. */
+/** The answer, split around the last time anyone played; skipped and paused lines follow Show skipped, a note always shows. */
 export function routineLogView(answer: RoutineLogV1 | null, settings: RoutineLogSettings, now: number): RoutineLogView {
 	if (!answer) return { away: [], earlier: [], empty: null }
-	const entries = answer.entries.filter((e) => settings.skipped || e.kind === 'ran' || e.kind === 'failed' || e.kind === 'stopped')
+	const entries = answer.entries.filter((e) => settings.skipped || e.kind === 'ran' || e.kind === 'failed' || e.kind === 'stopped' || e.kind === 'remarked')
 	const line = (e: RoutineLogEntryV1): RoutineLogLine => ({
 		runId: e.runId,
 		name: e.name,
 		kind: e.kind,
-		outcome: outcomeOf(e),
+		outcome: routineLogOutcomeWords(e.kind, e.reason),
 		wrote: e.kind === 'ran' && e.wrote.length ? `wrote ${wroteWords(e.wrote)}` : null,
 		when: agoWords(e.endedAt || e.startedAt, now),
 		runNow: !!e.runNow,

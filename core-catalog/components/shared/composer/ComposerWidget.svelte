@@ -20,7 +20,20 @@
 
 	const fields = $derived(composerTargetOf(conversation?.dossier))
 	const target = $derived(fields.target)
-	const writingTo = $derived(fields.writingTo)
+	/**
+	 * Where a line goes, named: the host's label, except the default channel
+	 * (`main`, the story's own log) with no label declared, which reads *the
+	 * story* rather than a title-cased slug.
+	 */
+	const writingTo = $derived.by(() => {
+		const w = fields.writingTo
+		if (!w) return null
+		// The default channel's slug (`DEFAULT_CHANNEL` in the SDK).
+		const slug = w.channel.split(":")[0]
+		return slug === "main" && !conversation?.dossier?.composer?.channelLabels?.[slug]
+			? { ...w, label: conversation!.t("the story") }
+			: w
+	})
 	/**
 	 * Folio's rule, the target's: its presentation when the host says it, else
 	 * what its channel IS (`channelRole`). No target: the primary log's.
@@ -91,10 +104,9 @@
 				<div data-widget-part="messages.read-only composer.read-only" role="status">
 					<sp-icon name="lock" size="20" data-widget-part="messages.read-only-icon composer.read-only-icon"></sp-icon>
 					<div data-widget-part="messages.read-only-text composer.read-only-text">
-						<p data-widget-part="messages.read-only-title composer.read-only-title">This session is read-only.</p>
+						<p data-widget-part="messages.read-only-title composer.read-only-title">This session is read-only: its genre is not available (not installed, or switched off).</p>
 						<p>
-							Its mode ({dossier.readOnly.genreId}) is not installed. Messages are safe to
-							read; new turns resume when the mode returns.
+							Messages are safe to read; new turns resume when the genre is available again.
 						</p>
 					</div>
 				</div>

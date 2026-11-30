@@ -62,9 +62,9 @@ import * as C from '@serene-pub/contracts'
 const greet = spec('acme.greeter:reply', { version: '1.0.0' })
 	// Exactly one inlet, first. The third argument is the usage lock: this spec
 	// answers one event, for one genre, and that is what the manifest lists.
-	// A lock takes `event` (one) or `events` (several; a `turnOrderSpec()`
-	// document is locked on every event it recomputes on), so code reading a
-	// compiled document's `input` checks both.
+	// A lock takes `event` (one) or `events` (several), so code reading a
+	// compiled document's `input` checks both. (A `turnOrderSpec()` document
+	// suits Turn order asked; its causes are its registration's `when`.)
 	// A genre is passed by value: yours, imported, or another package's by `use()`.
 	.inlet('input', C.userMessage.v1(), {
 		genre: use('core:genre/story'),
@@ -260,32 +260,38 @@ A plugin's code never touches a [connection] (the model an admin set up) or call
 core's. So a node that calls a model accepts only core's own definitions as swaps. Shape the call
 with your own prompts or settings instead of offering a replacement.
 
-## A turn strategy of your own
+## A turn order of your own
 
-A turn strategy decides who speaks next. Its ports take the [turn candidates][turn candidate] (everyone who could
-speak) and the [messages] (`S.turnCandidates`, `S.messages`) and give the prepared entries of
-the turn order (`main` and `order`, both `S.turnEntries`). Core's default is round robin
-(`core:task/turn-round-robin@1`), and it is the pin. Everyone who has not spoken since the
-person last did goes, in the order they came in. When everyone has spoken the turn order is empty,
-and it is the person's [turn]. A turn strategy with the same ports can be a swap for it.
+A turn order decides who speaks next. Core's default is round robin: everyone who has not spoken
+since the person last did goes, in the order they came in. When everyone has spoken the turn
+order is empty, and it is the person's [turn].
 
-Most turn strategies only change who goes first and fall back to round robin for everyone else.
-Import that fallback rather than writing your own, so your plugin can't drift from core's rule:
+You do not swap your own rule onto core's turn order; an install refuses that. You **offer** a
+turn order instead, as an option in a genre you name. Build the pipeline with `turnOrderSpec()`,
+or with the ready-made builder of a core strategy (`roundRobinTurnOrder`, `byUserTurnOrder`,
+`randomTurnOrder`, `narratorTurnOrder`), then declare it in `turnOrderOptions`. The option is a
+registration on Turn order asked, made with `register()`. Nothing changes until a person picks it
+in a session of that genre: a plugin never makes its option the genre's default.
 
-```ts
-import { roundRobinOrder, countedTurns, spokenRefsSince } from '@serene-pub/sdk'
-import type { TurnCandidateV1, TurnEntryV1, TurnHistoryMessage } from '@serene-pub/sdk'
+```ts nocheck a fragment: the pipeline's id is your own
+import { roundRobinTurnOrder, storyGenre } from '@serene-pub/core-catalog'
+import { coreEvents, defineExtension, register } from '@serene-pub/sdk'
 
-const order = (candidates: TurnCandidateV1[], messages: TurnHistoryMessage[]): TurnEntryV1[] => {
-	const rest = roundRobinOrder(candidates, messages) // exactly core's rule
-	// …move someone to the front, then `...rest.filter((e) => e.ref !== first.ref)`
-	return rest
-}
+const natural = roundRobinTurnOrder(storyGenre, { id: 'acme.rp:spec/natural-turn-order' })
+
+export default defineExtension({
+	// …
+	pipelines: [natural],
+	turnOrderOptions: [
+		{
+			genre: storyGenre,
+			option: register(coreEvents.turnOrderAsked, natural, { label: 'Natural hand-off' }),
+		},
+	],
+})
 ```
 
-`countedTurns` is the history the rule counts: it leaves out hidden rows and narration.
-`spokenRefsSince` is who has already had their turn this round. All
-three are `@experimental`, so they may still change before SDK 1.0.
+[Offering a turn order](extending.md#offering-a-turn-order) lists every field and every refusal.
 
 ## Keys and other secrets
 

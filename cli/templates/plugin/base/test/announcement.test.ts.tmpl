@@ -82,9 +82,9 @@ describe('the pipelines', () => {
 	it('each one sits under this package’s namespace and answers its events', () => {
 		for (const built of extension.pipelines ?? []) {
 			expect(built.id.startsWith(`${PLUGIN_SLUG}:`)).toBe(true)
-			// The usage lock is one `event` or several `events`: a
-			// `turnOrderSpec()` document is locked on every event it
-			// recomputes on.
+			// The usage lock is one `event` or several `events`; a
+			// `turnOrderSpec()` document suits Turn order asked, and its
+			// causes are its registration's `when`.
 			const input = compile(built).input
 			expect(input?.event ?? input?.events?.[0]).toBeTruthy()
 			expect(input?.genre).toBeTruthy()

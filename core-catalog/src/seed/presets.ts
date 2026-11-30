@@ -61,7 +61,7 @@ const storyMinimalPreset = (): PresetInput => {
 		slug: "story-minimal",
 		genre: storyGenre,
 		label: "Minimal",
-		description: "Just the story: one model call a turn. On a lorebook with a timeline, the clock moves on a few minutes each round; nothing else changes unless you change it.",
+		description: "Just the story, nothing kept in the background. On a lorebook with a timeline, the clock moves on a few minutes each round; nothing else changes unless you change it.",
 		defaults: { timeline: false },
 		drop: [r.reckoning, r.sweep, r.illustrate, r.scenes, r.sceneSummaries],
 		change: [{ of: r.reply, values: { reading: { params: { scene: false } } } }],
@@ -116,7 +116,7 @@ const chatBasicPreset = (): PresetInput => ({
 	slug: "chat-basic",
 	genre: chatGenre,
 	label: "Basic",
-	description: "The model as itself: no tools, one call a turn.",
+	description: "The model as itself: no tools, one reply to wait for a turn.",
 	default: true,
 	callsPerTurn: 1,
 	enabled: true
@@ -132,7 +132,7 @@ const chatAgenticPreset = (): PresetInput => ({
 	slug: "chat-agentic",
 	genre: chatGenre,
 	label: "Agentic",
-	description: "The model with tools: it can search the web, read your lorebooks, make pictures and do sums. Each tool it uses is another call.",
+	description: "The model with tools: it can search the web, read your lorebooks, make pictures and do sums. Each tool it uses adds a moment to the answer.",
 	callsPerTurn: 1,
 	settings: { tools: CHAT_TOOL_KINDS.filter((k) => k !== "lorebook-write") },
 	enabled: true
@@ -174,7 +174,7 @@ const lairWordsOnlyPreset = (): PresetInput => {
 		genre: lairGenre,
 		label: "Words only",
 		description:
-			"The party and you, in words: no checks, no rooms to build. One model call a turn, and one for each delver who speaks.",
+			"The party and you, in words: no checks, no rooms to build. One reply to wait for a turn, and one for each delver who speaks.",
 		drop: [...r.roll, ...r.buildRoom, ...r.fileRoom, ...r.roomAnswer, r.fileCurrentRoom],
 		change: [{ of: r.keeper, mode: "off" }],
 		defaults: { genreFields: { tone: "grounded" } },

@@ -91,11 +91,34 @@ function keepFates(progress, seats, changes) {
 var MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 function pad(n) { return n < 10 ? "0" + n : String(n); }
 function hasMonths(cal) { return Array.isArray(own(cal).months) && own(cal).months.length > 0; }
-// Whether a year has the calendar's leap day — the SDK's \`isLeapYear\`.
+// A leap rule's levels in order — the SDK's \`storyLeapLevels\`: \`every\`, \`skipEvery\`,
+// \`keepEvery\`, then \`more\`, stopping at the first absent level.
+function leapLevels(leap) {
+	var out = [];
+	if (!leap.every) return out;
+	out.push(leap.every);
+	if (!leap.skipEvery) return out;
+	out.push(leap.skipEvery);
+	if (!leap.keepEvery) return out;
+	out.push(leap.keepEvery);
+	if (Array.isArray(leap.more)) {
+		for (var i = 0; i < leap.more.length; i++) {
+			if (!leap.more[i]) break;
+			out.push(leap.more[i]);
+		}
+	}
+	return out;
+}
+// Whether a year has the calendar's leap day — the SDK's \`isLeapYear\`: the
+// leading levels that divide the year, odd in number.
 function leapIn(leap, year) {
-	if (!leap.every || year % leap.every !== 0) return false;
-	if (!leap.skipEvery || year % leap.skipEvery !== 0) return true;
-	return !!leap.keepEvery && year % leap.keepEvery === 0;
+	var levels = leapLevels(leap);
+	var count = 0;
+	for (var i = 0; i < levels.length; i++) {
+		if (year % levels[i] !== 0) break;
+		count++;
+	}
+	return count % 2 === 1;
 }
 // A month's length in a year — the SDK's \`storyDaysInMonth\` (the leap day in
 // its month when the year has it); the fixed lengths when there is no calendar.
@@ -152,7 +175,10 @@ function calendarDay(y, mo, day, cal) {
 	for (var i = 0; i < cal.months.length; i++) yearDays += num(own(cal.months[i]).days, 0);
 	function fd(a, b) { return Math.floor(a / b); }
 	var yb = y - 1;
-	var total = yb * yearDays + (leap.every ? fd(yb, leap.every) - (leap.skipEvery ? fd(yb, leap.skipEvery) : 0) + (leap.keepEvery ? fd(yb, leap.keepEvery) : 0) : 0);
+	var levels = leapLevels(leap);
+	var total = yb * yearDays;
+	// The SDK's \`leapDaysThrough\`: the levels alternate in sign.
+	for (var j = 0; j < levels.length; j++) total += (j % 2 === 0 ? 1 : -1) * fd(yb, levels[j]);
 	for (var k = 1; k < mo; k++) total += num(own(cal.months[k - 1]).days, 0) + (leap.month === k && leapIn(leap, y) ? 1 : 0);
 	return total + day - 1;
 }

@@ -15,12 +15,13 @@
 	import { mediaSrc, mediaStripItems, viewImageParams } from "./mediaStrip"
 	import MessageStateLedger from "./MessageStateLedger.svelte"
 	import SpokenLine from "./SpokenLine.svelte"
-	import { isSpeaking, readAloudOf, spokenAudioItem, spokenOf, spokenPendingOf, spokenPlaybackOf } from "./spokenLine"
+	import { isSpeaking, readAloudOf, playlistOf, spokenAudioItems, spokenOf, spokenPendingOf, spokenPlaybackOf } from "./spokenLine"
 	import { useWidgetContext } from "../context"
 	import { isDiceLine, staleOf, storyDayText, storyTimeText } from "@serene-pub/core-catalog/conversation"
 	import { formatStoryTimeAs, storyTimePartsOf } from "@serene-pub/core-catalog/session-state"
 	import { messageStoryTime, type StoryTimeSpelling } from "./sceneMarks"
 	import { untrack } from "svelte"
+	import { composerSendShownOf } from "../composer/target"
 	import { useConversation } from "./conversation.svelte"
 	import type { MessageV1, WidgetAction } from "@serene-pub/sdk/component"
 
@@ -60,6 +61,14 @@
 	const line = $derived(conv.line(msg.id))
 	const allMessages = $derived(conv.ctx.messages.v1)
 	const hasGeneratingMessage = $derived(conv.anyGenerating)
+	/**
+	 * One Stop for a reply: the composer offers it for the newest row while
+	 * it shows Send, so that row draws none of its own. An older row still
+	 * generating keeps its pill; so does any row when Send is hidden, no
+	 * composer follows this log, or the host has not said (a missing answer
+	 * reads as not shown).
+	 */
+	const composerStops = $derived(isLastMessage && composerSendShownOf(conv.dossier) === true)
 	const extendRefusal = $derived(conv.dossier?.extendRefusal)
 	const isSummarizationMode = $derived(conv.select.active)
 	const isSelected = $derived(conv.select.ids.has(msg.id))
@@ -327,12 +336,22 @@
 	/** A `date` column carries the day only; a time of day needs a timestamp. */
 	const DAY_ONLY = /^\d{4}-\d{2}-\d{2}$/
 
+	/** The forward arrow's name on a reply with one version: a swipe keeps the version it leaves. */
+	const LONE_SWIPE_TITLE = "Write another version; this one is kept"
+
 	/**
-	 * The line's real time, in the reader's own locale. `createdAt` is a
-	 * day-precision `date` column on this row (20 §5), so a value with no time
-	 * of day in it reads `updatedAt`, which is a timestamp.
+	 * The line's real time, in the reader's own locale. A reply reads the
+	 * `replyWrittenAt` stamp its last finishing write left in the metadata;
+	 * a row without one (an older reply, any non-reply) reads `createdAt`,
+	 * which is a day-precision `date` column on this row (20 §5), so a value
+	 * with no time of day in it reads `updatedAt`, which is a timestamp.
 	 */
 	const realAt = $derived.by((): Date | null => {
+		const written = msg.metadata?.replyWrittenAt
+		if (typeof written === "string") {
+			const w = new Date(written)
+			if (!Number.isNaN(w.getTime())) return w
+		}
 		const created: unknown = msg.createdAt
 		const stamp =
 			typeof created === "string" && DAY_ONLY.test(created)
@@ -477,12 +496,16 @@
 	// leaves that one file out (a gone file reads "Not spoken yet" there,
 	// never a broken player).
 	const spoken = $derived(spokenOf(msg.metadata))
-	const spokenAudio = $derived(spoken ? spokenAudioItem(allMediaItems) : null)
+	const spokenItems = $derived(spoken ? spokenAudioItems(allMediaItems, spoken) : [])
+	/** The take's first file: what the line's key, Say it again and a gone file read. */
+	const spokenAudio = $derived(spokenItems[0] ?? null)
 	// A speak run in flight (`metadata.spoken.pending`) mounts the spoken line
 	// even before the line has audio: it reads *Speaking…* with a Stop.
 	const spokenPending = $derived(spokenPendingOf(msg.metadata))
 	const mediaItems = $derived(
-		spokenAudio ? allMediaItems.filter((i) => i.partId !== spokenAudio.partId) : allMediaItems
+		spokenItems.length
+			? allMediaItems.filter((i) => !spokenItems.some((s) => s.partId === i.partId))
+			: allMediaItems
 	)
 	/**
 	 * The speak verbs the message venue lists — `core:spec/speak-message`'s
@@ -546,6 +569,7 @@
 	/** What the ⋮ menu's speech group and ⋮ › Speech need, passed as one object rather than recomputed there. */
 	const speechForMenu = $derived({
 		src: hasAudio && spokenAudio ? mediaSrc(spokenAudio.assetId) : null,
+		playlist: hasAudio ? playlistOf(spokenItems) : null,
 		hasAudio,
 		// The line has a take on file (whatever the viewer's playback): Read aloud reads Say it again.
 		sayItAgain: !!spokenAudio && spokenAudio.partId !== goneSpokenPart,
@@ -815,8 +839,12 @@
 					{/if}
 					<button
 						data-widget-part="messages.message-swipe-next messages.message-icon-button"
-						aria-label="Next swipe"
-						title={swipeWhen[1] ? `Next swipe — ${swipeWhen[1]}` : undefined}
+						aria-label={hasSwipeHistory ? "Next swipe" : LONE_SWIPE_TITLE}
+						title={swipeWhen[1]
+							? `Next swipe — ${swipeWhen[1]}`
+							: hasSwipeHistory
+								? undefined
+								: LONE_SWIPE_TITLE}
 						onclick={() => conv.swipe(msg, "right")}
 						disabled={conv.edit.id !== null || swipeWhen[0] || !canRerun}
 					>
@@ -960,7 +988,7 @@
 	{/snippet}
 
 	{#snippet stopButton()}
-			{#if msg.isGenerating}
+			{#if msg.isGenerating && !composerStops}
 				<button
 					data-widget-part="messages.message-stop"
 					onclick={() => conv.invoke("stop", msg)}
@@ -1126,19 +1154,19 @@
 								</span>
 							</p>
 							<!--
+						An administrator reads which connection failed and what
+						it said in Inspect run, in the reply's ⋮ menu; a line
+						Inspect run is not offered on (no character, not the
+						Narrator) keeps that detail here.
+
 						Presence IS permission. `error.connection` is connection
 						identity, and the server removes that key from every
 						payload a non-admin receives (connections/visibility.ts),
-						so a client that renders it whenever it arrives shows it
-						only to administrators — no role check here to drift out
-						of step with the one on the server.
-
-						The sentence above names no connection by construction,
-						which is what lets it be stored and shown to anybody; this
-						is where an administrator gets back the half it left out —
-						which connection, and what the service actually said.
+						so rendering it whenever it arrives shows it only to
+						administrators — no role check here to drift out of step
+						with the one on the server.
 					-->
-							{#if msg.error.connection?.name || msg.error.connection?.detail}
+							{#if !msg.characterId && !msg.isNarratorResponse && (msg.error.connection?.name || msg.error.connection?.detail)}
 								<p data-widget-part="messages.message-error-detail">
 									{[
 										msg.error.connection.name,
@@ -1154,12 +1182,15 @@
 							<!-- 🚧 Where the genre retakes a whole turn (Dungeon Crawler), the
 							     row's press regenerates the turn and says so (the 100-turn
 							     walk, B7: a Retry the genre then refused). -->
-							<button
-								data-widget-part="messages.message-retry"
-								onclick={() => conv.invoke("retry", msg)}
-							>
-								{retakes ? "Regenerate" : "Retry"}
-							</button>
+							<!-- Absent unless the viewer may rerun this line (`rerunnable`); a line with no verdict keeps it. -->
+							{#if line.rerunnable !== false}
+								<button
+									data-widget-part="messages.message-retry"
+									onclick={() => conv.invoke("retry", msg)}
+								>
+									{retakes ? "Regenerate" : "Retry"}
+								</button>
+							{/if}
 						</div>
 					</div>
 				{:else if isEditing}
@@ -1266,7 +1297,7 @@
 			pending={spokenPending}
 			liveRunIds={conv.dossier?.liveRunIds}
 			onStop={stopSpoken}
-			item={spokenAudio}
+			items={spokenItems}
 			onGone={(partId) => (goneSpokenPart = partId)}
 			playing={conv.speech.isPlaying(msg.id, "line")}
 			take={conv.speech.take(msg.id, "line")}

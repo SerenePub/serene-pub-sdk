@@ -128,8 +128,19 @@ export const isModelPlumbing = (key: string, decl?: Pick<FieldDecl, 'from'>): bo
 /** The keys that name a context template or a variable layout: ignored with a warning, never refused (G7, 2026-11-16). */
 const TEMPLATE_KEYS: readonly string[] = ['template', 'templates', 'variables']
 
-const isConnectionSourced = (d: Pick<FieldDecl, 'from'>): boolean =>
-	typeof d.from === 'string' && d.from.startsWith('connection.')
+const isConnectionSourced = (d?: Pick<FieldDecl, 'from'>): boolean =>
+	typeof d?.from === 'string' && d.from.startsWith('connection.')
+
+/**
+ * Does this setting key name a context template or a variable layout —
+ * `template`, `templates` or `variables` — and not source its options from a
+ * connection? Core's settings cascade imports this test, so the two never
+ * restate the rule.
+ * @experimental
+ * @ruling G7
+ */
+export const isTemplateSetting = (key: string, decl?: Pick<FieldDecl, 'from'>): boolean =>
+	TEMPLATE_KEYS.includes(key) && !isConnectionSourced(decl)
 
 /**
  * Every place a schema exposes a context template or a variable template to
@@ -139,7 +150,8 @@ const isConnectionSourced = (d: Pick<FieldDecl, 'from'>): boolean =>
  * administrator's: the exposure is ignored — the declaration stays, core
  * never shows it — and each is a warning sentence, never a refusal (owner
  * ruling G7, 2026-11-16). Connections, sampling and loadouts are still
- * `exposureFindings`' refusals.
+ * `exposureFindings`' refusals. `defaultReach` is the reach of a field that
+ * states none: pass `'owner'` for a genre's fields.
  * @experimental
  * @ruling G7
  */
@@ -147,18 +159,45 @@ export function templateExposureWarnings(
 	schema: Readonly<Record<string, FieldDecl>> | undefined,
 	at = 'fields',
 	slotKind?: string,
+	defaultReach?: 'admin' | 'owner',
 ): string[] {
 	const out: string[] = []
 	const byKind = slotKind === 'template' || slotKind === 'variables'
 	for (const [key, d] of Object.entries(schema ?? {})) {
 		if (!d || typeof d !== 'object') continue
-		if (d.reach === 'owner' && (byKind || (TEMPLATE_KEYS.includes(key) && !isConnectionSourced(d))))
+		if ((d.reach ?? defaultReach) === 'owner' && (byKind || isTemplateSetting(key, d)))
 			out.push(
 				`${at}.${key} exposes a context or variable template to the owner (reach: 'owner') — templates are an ` +
-					`administrator's, so the exposure was ignored and the setting stays administrator-only; drop the reach`,
+					`administrator's, so the exposure was ignored and the setting stays administrator-only; ` +
+					(defaultReach === 'owner' ? `say reach: 'admin'` : `drop the reach`),
 			)
 		if (d.type === 'object' && d.fields)
-			out.push(...templateExposureWarnings(d.fields, `${at}.${key}`, slotKind))
+			out.push(...templateExposureWarnings(d.fields, `${at}.${key}`, slotKind, defaultReach))
+	}
+	return out
+}
+
+/**
+ * A ruleset's `options.fields` named like a template setting (`template`,
+ * `templates`, `variables`), whatever their reach. A ruleset's option reaches
+ * the owner's _Rules options_ and only ever picks a rules convention, so a
+ * template-like name is a mistake to rename, never an exposure to hide. One
+ * warning sentence per field, never a refusal.
+ * @experimental
+ * @ruling G7
+ */
+export function rulesetOptionWarnings(
+	schema: Readonly<Record<string, FieldDecl>> | undefined,
+	at = 'options.fields',
+): string[] {
+	const out: string[] = []
+	for (const [key, d] of Object.entries(schema ?? {})) {
+		if (!d || typeof d !== 'object') continue
+		if (isTemplateSetting(key, d))
+			out.push(
+				`${at}.${key}: named like a template setting; a ruleset's option is a rules choice and never picks a template. Rename it.`,
+			)
+		if (d.type === 'object' && d.fields) out.push(...rulesetOptionWarnings(d.fields, `${at}.${key}`))
 	}
 	return out
 }
@@ -180,7 +219,7 @@ export function exposureFindings(
 		if (!d || typeof d !== 'object') continue
 		if (d.reach !== undefined && d.reach !== 'admin' && d.reach !== 'owner')
 			out.push(`${at}.${key}.reach: 'admin' or 'owner' — not ${JSON.stringify(d.reach)}`)
-		if (d.reach === 'owner' && isModelPlumbing(key, d) && !(TEMPLATE_KEYS.includes(key) && !isConnectionSourced(d)))
+		if (d.reach === 'owner' && isModelPlumbing(key, d) && !isTemplateSetting(key, d))
 			out.push(
 				`${at}.${key} is model plumbing (the connection, sampling, loadout, prompts or templates a step ` +
 					`runs on) and declares reach: 'owner' — plumbing is an administrator's, never a member's; drop the reach`,

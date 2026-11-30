@@ -144,6 +144,28 @@ describe('105 · scaffold plugin writes a package the packager accepts', () => {
 		})
 	}
 
+	test('the genre scaffold declares Auto-advance and one default turn order option', async () => {
+		const dir = await scaffold('turnorder', ['--genre'])
+		const r = await compileScaffolded(dir)
+		assert.equal(r.ok, true, renderFindings(r.findings))
+		assert.equal(
+			r.findings.some((f) => f.code === 'W_AUTO_ADVANCE'),
+			false,
+			renderFindings(r.findings),
+		)
+		const registrations = (r.manifest!.genres?.[0]?.defaults?.registrations ?? []) as readonly import('@serene-pub/sdk').RegistrationDecl[]
+		const options = registrations.filter(
+			(x) => x.trigger?.family === 'event' && x.trigger.event === 'core:event/turn-order-asked@1',
+		)
+		assert.equal(options.length, 1)
+		assert.equal(options[0].default, true)
+		assert.ok(
+			r.manifest!.pipelines.some((p) => p.id === options[0].pipeline),
+			`pipeline ${options[0].pipeline} is not among the shipped pipelines`,
+		)
+		assert.equal(options[0].pipeline, 'demo.turnorder:spec/turn-order')
+	})
+
 	test('the base scaffold is the file list it promises, and nothing else', async () => {
 		const files = (await scaffoldPlugin({ slug: 'demo.base-list' })).map((f) => f.path)
 		assert.deepEqual(files, [
@@ -403,6 +425,7 @@ describe('105 · what the built manifest carries', () => {
 			'demo.whole_spec_ask.json',
 			'demo.whole_spec_create-session.json',
 			'demo.whole_spec_respond.json',
+			'demo.whole_spec_turn-order.json',
 		])
 	})
 
@@ -420,6 +443,7 @@ describe('105 · what the built manifest carries', () => {
 			'dist/plugin/manifest.json',
 			'dist/plugin/pipelines/demo.zipped_spec_create-session.json',
 			'dist/plugin/pipelines/demo.zipped_spec_respond.json',
+			'dist/plugin/pipelines/demo.zipped_spec_turn-order.json',
 			'ui/panel.html',
 			'ui/panel.js',
 		])

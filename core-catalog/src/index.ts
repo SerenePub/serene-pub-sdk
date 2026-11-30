@@ -484,18 +484,20 @@ export const CORE_SPECS: CoreSpec[] = [
 	 */
 	{ slug: RULES_ACTION_SPEC_ID, name: 'A ruleset action', build: rulesActionSpec },
 	/**
-	 * Turn order as state (PLAN-turn-order §4.5), one spec per genre (R27,
-	 * §4.14): built by the public `turnOrderSpec()`, the same call a plugin
-	 * genre makes. They run no model and write no message — five reads and a
-	 * `jsonb_set` — and every surface that used to ask "who is next" renders
-	 * what they wrote. Last, because each one's lock names its genre and a
-	 * spec cannot be published before its genre's create pipeline (24 §3).
+	 * Turn order as state (PLAN-turn-order §4.5), one spec per genre option
+	 * (R27, §4.14): built by the public `turnOrderSpec()`, the same call a
+	 * plugin genre makes. They write no message — five reads and a
+	 * `jsonb_set` — and every surface that asks "who is next" renders what
+	 * they wrote. Last, because each one's lock names its genre and a spec
+	 * cannot be published before its genre's create pipeline (24 §3).
 	 */
-	...TURN_ORDER_BY_GENRE.map(({ spec, build }) => ({
-		slug: spec,
-		name: 'Turn order',
-		build,
-	})),
+	...TURN_ORDER_BY_GENRE.flatMap(({ options }) =>
+		options.map(({ spec, build }) => ({
+			slug: spec,
+			name: 'Turn order',
+			build,
+		})),
+	),
 ]
 
 /** Lookup by slug, for a caller holding an id that wants the display name. @experimental */

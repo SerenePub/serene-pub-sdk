@@ -290,9 +290,12 @@ export interface SessionDossierV1 {
 	 * 🚧 Whether this pub can speak a line at all (a speaking voice pair is
 	 * set up), read on the server as a boolean only; `reason` is the sentence
 	 * the speak verbs carry when it cannot. Absent reads as can speak.
+	 * 🚧 `readAloud`: the session's Read aloud as it applies — the session's own value, else its preset's,
+	 * else its genre's; `off` where the genre or a preset leaves out the read-aloud registration.
+	 * Absent: read the session's stored field.
 	 * @experimental
 	 */
-	speech?: { canSpeak: boolean; reason?: string }
+	speech?: { canSpeak: boolean; reason?: string; readAloud?: 'off' | 'make' | 'play' }
 	/**
 	 * 🚧 The run ids in flight for this session, off the `sessions:runStatus`
 	 * pushes the page already hears (speech follow-ups A4): a spoken line whose
@@ -376,6 +379,15 @@ export interface SessionDossierV1 {
 		 * for Maren Holt". Absent when nobody is waited for. @experimental
 		 */
 		waitingFor?: string[]
+		/**
+		 * 🚧 Why nothing starts by itself, told to the session's owner alone
+		 * (the page passes it only when the server stated it for this viewer):
+		 * `no-turn-order` — the genre registers no turn order option;
+		 * `no-auto-advance` — the genre declares no Auto-advance;
+		 * `no-extent` — Auto-advance is on and nothing says how far it runs.
+		 * Absent when nothing needs saying. @experimental
+		 */
+		standstill?: 'no-turn-order' | 'no-auto-advance' | 'no-extent'
 	}
 	/**
 	 * 🚧 **Back · Forward** (RF fix 5, owner ruling 2026-10-23): how many of
@@ -394,9 +406,19 @@ export interface SessionDossierV1 {
 	 * The page's answer (the session payload's `settledLine`, which already counts every applied
 	 * scene summary). Null: nothing is settled yet. Absent: a host that predates it (the same).
 	 * The conversation draws one quiet mark after the newest settled line it shows.
+	 * It is `main`'s line (and that of every channel `settledThroughBy` leaves out).
 	 * @ruling pr-6 R-a, R-b; pass 13
 	 */
 	settledThrough?: number | null
+	/**
+	 * 🚧 ★ Each further story channel's settle line, by channel slug (CP10, owner 2026-11-21: "a summary
+	 * settles only its own channel's lines") — the session payload's `settledLineBy`. `settledThrough` is
+	 * `main`'s, and the line of every channel this leaves out (a line on no story channel rides `main`).
+	 * Absent: a genre with one story channel, or a host that predates it. The conversation draws each
+	 * channel's mark from its own line.
+	 * @ruling owner 2026-11-21 (CP10)
+	 */
+	settledThroughBy?: Record<string, number | null>
 	/**
 	 * 🚧 The id of the newest loaded row the viewing user wrote; names only the viewer's own row.
 	 * Null: the viewer has written none of the loaded rows. Absent: a host that predates it.
@@ -546,6 +568,16 @@ export interface ConversationComposerV1 {
 	/** Whom the viewer may write as, and whom they are writing as. */
 	personas: Array<{ personaId: number; name: string }>
 	personaId: number | null
+	/**
+	 * 🚧 Every seat the viewer writes as here — each player seat of theirs in
+	 * play, with a card or card-less — by its participant reference (`seatRef`,
+	 * the seat's `SessionCastV1.sessionPersonas[].ref`, `player-seat:<id>`) and
+	 * the name it is shown by. When present the composer lists these, not
+	 * `personas`. @experimental
+	 */
+	seats?: Array<{ seatRef: string; name: string }>
+	/** 🚧 The seat of `seats` the viewer writes as; null when none. @experimental */
+	seatRef?: string | null
 	/**
 	 * 🚧 Whom the viewer writes as with no persona, phrased as the composer
 	 * writes it after "Write as": the viewer's own card-less player seat by

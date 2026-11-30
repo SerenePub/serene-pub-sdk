@@ -242,7 +242,7 @@ describe('§11-2 · the door', () => {
 		}
 	})
 
-	test('caps: on system-clock routines, whole numbers, within the system', () => {
+	test('caps: whole numbers, within the system, on any cadence', () => {
 		const ok = register(systemCron({ every: 1, unit: 'hours' }), sweep, {
 			caps: { maxRunsInRow: 12 },
 		})
@@ -264,7 +264,7 @@ describe('§11-2 · the door', () => {
 			{ caps: { maxRunsInRow: 3 } },
 		)
 		assert.ok(
-			warnings(registrationFindings([story])).some((f) => f.law === 'registration caps'),
+			!registrationFindings([story]).some((f) => f.law === 'registration caps'),
 		)
 	})
 

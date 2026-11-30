@@ -19,11 +19,13 @@ import {
 	compile,
 	component,
 	componentFindings,
+	coreEvents,
 	declarationFindings,
 	definitionContractHash,
 	describeOracleDefinition,
 	describeTaskDefinition,
 	eventById,
+	eventIdOf,
 	genre,
 	getShape,
 	ok,
@@ -45,16 +47,15 @@ import {
 	GUIDE_TURN_ORDER_SPEC_ID,
 	LAIR_TURN_ORDER_SPEC_ID,
 	TURN_ORDER_BY_GENRE,
-	TURN_ORDER_EVENTS,
-	TURN_ORDER_NARRATOR_EVENTS,
 	storyGenre,
 	chatGenre,
 	corePresets,
 	storyRegistrations,
 	guideGenre,
 	lairGenre,
+	dungeonCrawlerGenre,
 	turnOrderSpec,
-} from '@serene-pub/core-catalog'
+} from '../core-catalog/src/index.js'
 import { world } from './helpers.js'
 
 /** A strategy node over the turn-order ports, so a swap has something to stand in for. */
@@ -144,38 +145,37 @@ describe('M1 · expose.swaps (R28)', () => {
 // ── R27 · one turn-order spec per genre, from one public builder ────────────
 
 describe('M1 · turnOrderSpec (R27)', () => {
-	// The strategy node's key comes from the table (M4: chat's sits in the
-	// `decide` junction), never the literal.
+	// A task pin's node is `strategy`; an oracle pin's is `advise`.
 	const strategyNode = (doc: ReturnType<typeof turnOrderSpec>) =>
-		doc.nodes.find(
-			(n) => n.key === (TURN_ORDER_BY_GENRE.find((t) => t.spec === doc.id)?.strategyNode ?? 'strategy'),
-		)!
+		doc.nodes.find((n) => n.key === 'strategy' || n.key === 'advise')!
+	const asked = [eventIdOf(coreEvents.turnOrderAsked)]
 	const poolPreset = (doc: ReturnType<typeof turnOrderSpec>) =>
 		doc.presets.find((p) => p.default)?.values.find((v) => v.nodeKey === 'pool')?.value
 
 	const table = [
-		{ genre: storyGenre, id: STORY_TURN_ORDER_SPEC_ID, slug: 'core:spec/story-turn-order', events: TURN_ORDER_EVENTS, pin: 'core:task/turn-round-robin', swaps: ['core:task/turn-user-split@1', 'core:task/turn-random@1', 'core:task/turn-scripted@1', 'core:task/turn-manual@1', 'core:task/turn-narrator@1'], pool: {} },
-		{ genre: guideGenre, id: GUIDE_TURN_ORDER_SPEC_ID, slug: 'core:spec/guide-turn-order', events: TURN_ORDER_EVENTS, pin: 'core:task/turn-round-robin', swaps: undefined, pool: { characters: 'none', envoys: 'in-turn' } },
+		{ genre: storyGenre, id: STORY_TURN_ORDER_SPEC_ID, slug: 'core:spec/story-turn-order', pin: 'core:task/turn-round-robin', turnControls: true, pool: {} },
+		{ genre: guideGenre, id: GUIDE_TURN_ORDER_SPEC_ID, slug: 'core:spec/guide-turn-order', pin: 'core:task/turn-round-robin', turnControls: false, pool: { characters: 'none', envoys: 'in-turn' } },
 		// 🚧 Chat, the assistant (2026-10-19): the Assistant alone, as the Guide's Serene.
-		{ genre: chatGenre, id: ASSISTANT_TURN_ORDER_SPEC_ID, slug: 'core:spec/assistant-turn-order', events: TURN_ORDER_EVENTS, pin: 'core:task/turn-round-robin', swaps: undefined, pool: { characters: 'none', envoys: 'in-turn' } },
+		{ genre: chatGenre, id: ASSISTANT_TURN_ORDER_SPEC_ID, slug: 'core:spec/assistant-turn-order', pin: 'core:task/turn-round-robin', turnControls: false, pool: { characters: 'none', envoys: 'in-turn' } },
 		// The Lair seats its active delvers: a standing plan prepares their character turns (owner ruling 2026-09-30).
-		{ genre: lairGenre, id: LAIR_TURN_ORDER_SPEC_ID, slug: 'core:spec/lair-turn-order', events: TURN_ORDER_NARRATOR_EVENTS, pin: 'core:task/turn-narrator', swaps: undefined, pool: { characters: 'active', envoys: 'none' } },
+		{ genre: lairGenre, id: LAIR_TURN_ORDER_SPEC_ID, slug: 'core:spec/lair-turn-order', pin: 'core:task/turn-narrator', turnControls: false, pool: { characters: 'active', envoys: 'none' } },
 	] as const
 
 	for (const row of table) {
-		test(`${row.slug}: its genre, its events, its pin, its swaps, its pool`, () => {
+		test(`${row.slug}: its genre, Turn order asked, its pin, its controls, its pool`, () => {
 			assert.equal(row.id, row.slug)
 			const entry = CORE_SPECS.find((c) => c.slug === row.slug)
 			assert.ok(entry, `${row.slug} is in CORE_SPECS`)
 			const doc = entry!.build() as ReturnType<typeof turnOrderSpec>
 			assert.equal(doc.id, row.slug)
-			// 🚧 No lock (PLAN-layering D3, 2026-10-20): the events it suits; the genre's defaults register it on each.
+			// 🚧 No lock (PLAN-layering D3, 2026-10-20): it suits Turn order asked; the genre's defaults register it there.
 			assert.equal(doc.input, undefined)
-			assert.deepEqual(doc.suits, [...row.events])
+			assert.deepEqual(doc.suits, asked)
 			const node = strategyNode(doc)
 			assert.equal(node.definitionId, row.pin)
-			// No swaps, no control: the strategy node carries no mark at all (R28).
-			assert.deepEqual(node.expose, row.swaps ? { session: true, swaps: [...row.swaps] } : undefined)
+			// No swaps: the strategy node carries no mark at all; the turn controls sit on pool and mentioned.
+			assert.equal(node.expose, undefined)
+			assert.deepEqual(doc.nodes.find((n) => n.key === 'pool')!.expose, row.turnControls ? { session: true } : undefined)
 			assert.deepEqual(poolPreset(doc) ?? {}, row.pool)
 			// The genre's own preset table names this spec for this genre.
 			assert.equal(TURN_ORDER_BY_GENRE.find((t) => t.genre.id === row.genre.id)?.spec, row.slug)
@@ -196,25 +196,25 @@ describe('M1 · turnOrderSpec (R27)', () => {
 		const doc = turnOrderSpec({
 			id: 'acme.rp:spec/tavern-turn-order',
 			genre: tavern,
-			events: [sessionEvents.messageCompleted, sessionEvents.annexChanged],
 			strategy: C.turnRoundRobin,
-			swaps: [C.turnRandom],
+			sessionSettings: true,
 			pool: { personas: 'none' },
 		})
 		assert.equal(doc.id, 'acme.rp:spec/tavern-turn-order')
 		assert.equal(doc.version, '1.0.0')
 		assert.equal(doc.input, undefined)
-		assert.deepEqual(doc.suits, [sessionEvents.messageCompleted, sessionEvents.annexChanged])
-		assert.deepEqual(strategyNode(doc).expose, { session: true, swaps: ['core:task/turn-random@1'] })
+		assert.deepEqual(doc.suits, asked)
+		assert.equal(strategyNode(doc).expose, undefined)
+		assert.deepEqual(doc.nodes.find((n) => n.key === 'pool')!.expose, { session: true })
 		assert.deepEqual(poolPreset(doc), { personas: 'none' })
 	})
 
-	test('a turn-order spec registers like any spec — on every event it suits (R48, R24)', () => {
-		// 🚧 Registrations (PLAN-layering D4, 2026-10-20): one per event, in the genre's defaults.
+	test('a turn-order spec registers like any spec — one registration per option, on Turn order asked (R48, R24)', () => {
+		// 🚧 Registrations (PLAN-layering D4, 2026-10-20): one per option, in the genre's defaults.
 		const regs = storyRegistrations().turnOrder
 		assert.deepEqual(
 			regs.map((r) => [(r.trigger as { event: string }).event, r.pipeline]),
-			TURN_ORDER_EVENTS.map((e) => [e, STORY_TURN_ORDER_SPEC_ID]),
+			TURN_ORDER_BY_GENRE.find((t) => t.genre === storyGenre)!.options.map((o) => [asked[0], o.spec]),
 		)
 		void corePresets
 	})
@@ -322,7 +322,9 @@ describe('M1 · an events lock is checked against its inlet (R33)', () => {
 	})
 
 	test('it reads every one of the nine, and annex-changed', () => {
-		assert.doesNotThrow(() => lock(C.sessionEvent.v1(), [...TURN_ORDER_EVENTS, sessionEvents.annexChanged]))
+		const nine = (TURN_ORDER_BY_GENRE.find((t) => t.genre === storyGenre)!.options[0]!.when as unknown as { in: string[] }).in
+		assert.equal(nine.length, 9)
+		assert.doesNotThrow(() => lock(C.sessionEvent.v1(), [...nine, sessionEvents.annexChanged]))
 	})
 
 	test('an inlet that declares no payloads answers one event only', () => {
@@ -524,8 +526,8 @@ describe('M1 · swap contributions (R29)', () => {
 		)
 		const chat = TURN_ORDER_BY_GENRE.find((t) => t.genre === storyGenre)!.build()
 		assert.throws(
-			() => pkg().swaps({ spec: chat, node: 'strategy', definition: { id: 'acme:task/turn-natural@1' } }),
-			/swap names node 'strategy', which 'core:spec\/story-turn-order' does not have/,
+			() => pkg().swaps({ spec: chat, node: 'decide.rules.strategy', definition: { id: 'acme:task/turn-natural@1' } }),
+			/swap names node 'decide.rules.strategy', which 'core:spec\/story-turn-order' does not have/,
 		)
 	})
 
@@ -676,9 +678,7 @@ describe('M1 review · expose edge cases', () => {
 		const doc = turnOrderSpec({
 			id: 'acme:spec/pick-turn-order',
 			genre: storyGenre,
-			events: [sessionEvents.messageCompleted],
 			strategy: pick2,
-			swaps: [C.turnRoundRobin],
 		})
 		const node = doc.nodes.find((n) => n.key === 'strategy')!
 		assert.equal(node.definitionId, 'acme:task/turn-pick')
@@ -752,21 +752,19 @@ describe('M2 · preset-seeded swaps (R40)', () => {
 
 // ── R42 · turn controls only where a genre offers a choice ──────────────────
 
-describe('M2 · turn controls follow swaps (R42)', () => {
-	const exposed = (slug: string) => {
-		const strategyKey = TURN_ORDER_BY_GENRE.find((t) => t.spec === slug)!.strategyNode
-		return Object.fromEntries(
+describe('M2 · turn controls follow sessionSettings (R42)', () => {
+	const exposed = (slug: string) =>
+		Object.fromEntries(
 			(CORE_SPECS.find((c) => c.slug === slug)!.build() as ReturnType<typeof turnOrderSpec>).nodes
-				.filter((n) => ['pool', 'mentioned', strategyKey].includes(n.key))
-				.map((n) => [n.key === strategyKey ? 'strategy' : n.key, n.expose ?? null]),
+				.filter((n) => ['pool', 'mentioned', 'strategy'].includes(n.key))
+				.map((n) => [n.key, n.expose ?? null]),
 		)
-	}
 
-	test('chat, which offers swaps, exposes pool, mentioned and strategy', () => {
+	test('story, which passes sessionSettings, exposes pool and mentioned; no strategy swaps', () => {
 		const e = exposed(STORY_TURN_ORDER_SPEC_ID)
 		assert.deepEqual(e.pool, { session: true })
 		assert.deepEqual(e.mentioned, { session: true })
-		assert.equal((e.strategy as { swaps?: string[] }).swaps?.length, 5)
+		assert.equal(e.strategy, null)
 	})
 
 	for (const slug of [GUIDE_TURN_ORDER_SPEC_ID, ASSISTANT_TURN_ORDER_SPEC_ID, LAIR_TURN_ORDER_SPEC_ID])
@@ -806,13 +804,24 @@ describe('M2 review · swaps and seeds refused where they would do nothing', () 
 	})
 
 	test('a preset seeding a swap its own spec does not offer is refused at build', () => {
-		const own = turnOrderSpec({
-			id: 'acme:spec/tavern-turn-order',
-			genre: storyGenre,
-			events: [sessionEvents.messageCompleted],
-			strategy: C.turnRoundRobin,
-			swaps: [C.turnRandom],
-		})
+		// A spec of the test's own whose strategy node offers swaps and whose pool is in session settings.
+		const own = compile(
+			spec('acme:spec/tavern-turn-order', { version: '1.0.0' })
+				.inlet('event', C.sessionEvent.v1(), {
+					genre: storyGenre,
+					events: [sessionEvents.messageCompleted],
+				})
+				.query('history', ($) => C.sessionHistory.v1({ scope: $.event.sessionScope }))
+				.task('pool', ($) => C.turnPool.v1({ cast: $.event.cast, messages: $.history.main }), {
+					expose: { session: true },
+				})
+				.task(
+					'strategy',
+					($) => C.turnRoundRobin.v1({ candidates: $.pool.main, messages: $.history.main }),
+					{ expose: { swaps: [C.turnRandom] } },
+				)
+				.build(),
+		)
 		const seeded = (definition: string, node = 'strategy') =>
 			declarationFindings({
 				ns: 'acme',
@@ -833,7 +842,7 @@ describe('M2 review · swaps and seeds refused where they would do nothing', () 
 		)
 		assert.ok(seeded('core:task/turn-manual@1').some((e) => /seeds 'core:task\/turn-manual@1' onto 'acme:spec\/tavern-turn-order#strategy', which offers/.test(e)))
 		// `history` is not in session settings; `pool` is (its params, since the
-		// spec offers swaps — R42), and offers only its pin.
+		// spec marks it — R42), and offers only its pin.
 		assert.ok(seeded('core:task/turn-random@1', 'history').some((e) => /which is not in session settings/.test(e)))
 		assert.ok(seeded('core:task/turn-random@1', 'pool').some((e) => /onto 'acme:spec\/tavern-turn-order#pool', which offers/.test(e)))
 	})
@@ -841,47 +850,61 @@ describe('M2 review · swaps and seeds refused where they would do nothing', () 
 
 // ── R41 · the optional model path (M4) ──────────────────────────────────────
 
-describe('M4 · turnOrderSpec({ advise }) builds the decide junction', () => {
-	const chat = () =>
-		CORE_SPECS.find((c) => c.slug === STORY_TURN_ORDER_SPEC_ID)!.build() as ReturnType<typeof turnOrderSpec>
+describe('M4 · the model option seats an oracle in place of the strategy', () => {
+	const doc = (slug: string) =>
+		CORE_SPECS.find((c) => c.slug === slug)!.build() as ReturnType<typeof turnOrderSpec>
 
-	test('chat: decide on the session, model → advise, otherwise rules → strategy', () => {
-		const doc = chat()
-		const decide = doc.clauses.find((c) => c.id === 'decide')!
-		assert.equal(decide.kind, 'junction')
-		assert.deepEqual(decide.chains, ['model', 'rules'])
-		assert.deepEqual(decide.branches, {
-			model: { path: 'fields.turnMode', equals: 'model' },
-			rules: { default: true },
-		})
-		const advise = doc.nodes.find((n) => n.key === 'decide.model.advise')!
-		assert.equal(advise.definitionId, 'core:oracle/turn-advise')
-		// In session settings, so a plugin's model strategy can be contributed.
-		assert.deepEqual(advise.expose, { session: true })
-		const strategy = doc.nodes.find((n) => n.key === 'decide.rules.strategy')!
+	test('story round robin: the task `strategy` feeds the order, no junction on the strategy', () => {
+		const d = doc(STORY_TURN_ORDER_SPEC_ID)
+		assert.equal(d.clauses.some((c) => c.id === 'decide'), false)
+		const strategy = d.nodes.find((n) => n.key === 'strategy')!
 		assert.equal(strategy.definitionId, 'core:task/turn-round-robin')
-		assert.equal(strategy.expose?.swaps?.length, 5)
-		// The junction's own result port feeds the order — through Story's
-		// unprompted turns (lane 2, 2026-10-19), which the write reads.
-		const voiced = doc.edges.find((e) => e.to === 'unprompted' && e.toPort === 'order')!
-		assert.deepEqual([voiced.from, voiced.fromPort, voiced.shape], ['decide', 'order', S.turnEntries])
-		const edge = doc.edges.find((e) => e.to === 'write' && e.toPort === 'order')!
+		assert.equal(strategy.expose, undefined)
+		// Story's unprompted turns (lane 2, 2026-10-19) sit between the strategy and the write.
+		const voiced = d.edges.find((e) => e.to === 'unprompted' && e.toPort === 'order')!
+		assert.deepEqual([voiced.from, voiced.fromPort, voiced.shape], ['strategy', 'order', S.turnEntries])
+		const edge = d.edges.find((e) => e.to === 'write' && e.toPort === 'order')!
 		assert.deepEqual([edge.from, edge.fromPort, edge.shape], ['unprompted', 'order', S.turnEntries])
 	})
 
-	test('chat declares turnMode (rules | model), rules by default', () => {
-		const field = (storyGenre.shape?.fields as Record<string, any>)?.turnMode
-		assert.equal(field?.type, 'enum')
-		assert.deepEqual(field?.members?.map((m: any) => m.key), ['rules', 'model'])
-		assert.equal(field?.default, 'rules')
+	test('story model option: the oracle `advise`, in session settings, feeds the order', () => {
+		const d = doc('core:spec/story-turn-order-model')
+		const advise = d.nodes.find((n) => n.key === 'advise')!
+		assert.equal(advise.definitionId, 'core:oracle/turn-advise')
+		assert.deepEqual(advise.expose, { session: true })
+		assert.equal(d.nodes.some((n) => n.key === 'strategy'), false)
+		const voiced = d.edges.find((e) => e.to === 'unprompted' && e.toPort === 'order')!
+		assert.deepEqual([voiced.from, voiced.fromPort, voiced.shape], ['advise', 'order', S.turnEntries])
 	})
 
-	test('every table entry names the node its Turn order control swaps', () => {
-		const byGenre = Object.fromEntries(TURN_ORDER_BY_GENRE.map((t) => [t.genre.id, t.strategyNode]))
-		assert.equal(byGenre['core:genre/story'], 'decide.rules.strategy')
-		assert.equal(byGenre['core:genre/guide'], 'strategy')
+	test('auto-advance is a switch on every core genre; Story declares how far it runs, the others pin next', () => {
+		const fieldsOf = (g: any) => (g.shape?.fields ?? {}) as Record<string, any>
+		const all = [storyGenre, chatGenre, guideGenre, lairGenre, dungeonCrawlerGenre]
+		for (const g of all) {
+			const f = fieldsOf(g).autoAdvance
+			assert.equal(f?.type, 'boolean', g.id)
+			assert.equal(f?.default, true, g.id)
+			assert.equal(fieldsOf(g).turnMode, undefined, g.id)
+		}
+		const runs = fieldsOf(storyGenre).autoAdvanceRuns
+		assert.equal(runs?.type, 'enum')
+		assert.deepEqual(runs?.members?.map((m: any) => m.key), ['next', 'round'])
+		assert.equal(runs?.default, 'round')
+		assert.deepEqual(runs?.showIf, { field: 'autoAdvance', equals: true })
+		for (const g of [chatGenre, guideGenre, lairGenre, dungeonCrawlerGenre]) {
+			assert.equal(fieldsOf(g).autoAdvanceRuns, undefined, g.id)
+			assert.equal((g.settings as any)?.autoAdvanceRuns, 'next', g.id)
+		}
+	})
+
+	test('every option document has the node its strategy step is: `strategy`, or `advise` for the model', () => {
 		for (const t of TURN_ORDER_BY_GENRE)
-			assert.ok(t.build().nodes.some((n) => n.key === t.strategyNode), t.spec)
+			for (const o of t.options) {
+				const key = o.strategy === C.turnAdvise.id ? 'advise' : 'strategy'
+				const node = o.build().nodes.find((n) => n.key === key)
+				assert.ok(node, `${o.spec}: ${key}`)
+				assert.equal(`${node!.definitionId}@${node!.definitionVersion}`, o.strategy, o.spec)
+			}
 	})
 
 	test('without advise the spec is the plain line — strategy on the spine, no junction', () => {

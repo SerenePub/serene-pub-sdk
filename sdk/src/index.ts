@@ -90,6 +90,7 @@ export * from './rulesetTemplates.js'
 export * from './rulesetSections.js'
 // 🚧 Sheet latitude — how far each role may change sheets and move items by hand, and the one judge (2026-11-05).
 export * from './sheetLatitude.js'
+export * from './provisos.js'
 export * from './functions.js'
 export * from './ties.js'
 // 🚧 A declared shape as the JSON Schema a model answers against, and the one

@@ -3,19 +3,22 @@
  * 2026-10-28) — the manual trigger of speech (design §10): a person presses
  * **Read aloud** on a line and it is cued, spoken and attached to the message,
  * REPLACING the audio an earlier press made, so pressing twice leaves ONE
- * spoken part. **Say it as…** is the same run with a collected *How should it
+ * take (the line's spoken files). **Say it as…** is the same run with a collected *How should it
  * sound?*: the line is spoken the way the person describes instead of the way
  * it was recorded.
  *
- * One core spec, offered to every core genre by its defaults
- * (`genres/defaults.ts` registers every action this spec contributes): a
- * message's ⋮, the item rule for the audience (whoever the message belongs
- * to). The session's *Read aloud* setting is the automatic trigger's; these
- * work whatever it says.
+ * One core spec, three actions. The two verbs are a message's ⋮, offered to
+ * every core genre by its defaults, the item rule for the audience (whoever
+ * the message belongs to); they work whatever the session's *Read aloud*
+ * setting says. The third, `read-aloud-on-settle`, is the automatic trigger's
+ * registration: core starts the automatic run only for a session whose
+ * effective registrations hold it, and the session's own *Read aloud* setting
+ * stays the person's on and off. The genres that declare that setting register
+ * it; a preset or a session drops it like any registration.
  *
  *   inlet (messageId, text) → message-line (the row's words, speaker and
  *   inflection; `say` = the collected text) → junction on there being words →
- *   cue → speak → attach-audio (`replace: true`).
+ *   cue → speak → attach-audio (`replace: true`; every file of the line, in order).
  *
  * The line is spoken with **its own speaker** (the character's voice for
  * dialogue, the narrator's for narration) and **its recorded inflection** —
@@ -33,8 +36,18 @@ export const SPEAK_MESSAGE_SPEC_ID = 'core:spec/speak-message'
 /** @internal */
 export const SPEAK_MESSAGE_VERSION = '1.0.0'
 
-/** The verbs' keys — a message's ⋮ lists them under these. @experimental */
-export const SPEAK_MESSAGE_ACTION_KEYS = { readAloud: 'read-aloud', sayItAs: 'say-it-as' } as const
+/**
+ * The actions' keys. `readAloud` and `sayItAs` are a message's ⋮ verbs.
+ * `readAloudOnSettle` is the automatic trigger's registration: nobody presses
+ * it (the `form` venue no listing offers, an audience of nobody); core starts
+ * the automatic run only for a session whose effective registrations hold it.
+ * @experimental
+ */
+export const SPEAK_MESSAGE_ACTION_KEYS = {
+	readAloud: 'read-aloud',
+	sayItAs: 'say-it-as',
+	readAloudOnSettle: 'read-aloud-on-settle',
+} as const
 
 /** Both verbs: whoever the message belongs to acts (the item rule); any member sees them. */
 const AUDIENCE = { see: ['participant'], act: ['item'] } as const
@@ -119,6 +132,15 @@ export const speakMessageSpec = () => {
 						en: 'Read this message aloud the way you describe. It replaces any earlier recording of the message.',
 					},
 				},
+				{
+					key: SPEAK_MESSAGE_ACTION_KEYS.readAloudOnSettle,
+					venue: { kind: 'form' },
+					audience: { see: [], act: [] },
+					label: { en: 'Read replies aloud' },
+					description: {
+						en: 'Speaks each reply once it has settled, while the session’s Read replies aloud is on. Nobody presses it: a genre or preset that leaves it out reads nothing aloud by itself.',
+					},
+				},
 			],
 		},
 	})
@@ -172,6 +194,7 @@ export const speakMessageSpec = () => {
 								C.attachAudio.v1({
 									target: $.input.messageId,
 									audio: $.speak.audio,
+									media: $.speak.media,
 									meta: $.speak.meta,
 									params: slot.params(),
 								}),

@@ -170,17 +170,22 @@ export const DEFAULT_QUOTE_STYLES: readonly string[] = Object.freeze(['""', '“
 
 // ── What speaking leaves behind ─────────────────────────────────────────────
 
-/** 🚧 One cue's place in the spoken audio. `cue` indexes the `Cue[]` spoken. @experimental */
+/** 🚧 One cue's place in the spoken audio (one file of the line). `cue` indexes the `Cue[]` spoken. @experimental */
 export interface CueSpan {
 	readonly cue: number
 	readonly startMs: number
 	readonly endMs: number
 	/** The cue's words, kept so the spoken line can caption the cue that is playing (additive; older records lack it). */
 	readonly text?: string
+	/**
+	 * 🚧 Which entry of `SpokenMeta.assetIds` the span is in; `startMs`/`endMs` are inside that file.
+	 * Absent: the first.
+	 */
+	readonly assetIndex?: number
 }
 
 /**
- * 🚧 **The cue map** — where each cue sits in the audio, for highlighting as it
+ * 🚧 **The cue map** — where each cue sits in the line's audio files, for highlighting as it
  * plays. `concatenated`: the host joined per-group audio and knows the group
  * edges; `service`: the service returned timings; `none`: nothing is known
  * (`spans` empty).
@@ -230,7 +235,7 @@ export interface SpokenAs {
 
 /**
  * 🚧 **Spoken metadata** — the record a spoken line keeps per swipe beside its
- * audio part (seam S6: `metadata.spoken`). What `core:oracle/speak@1` publishes
+ * audio parts (seam S6: `metadata.spoken`). What `core:oracle/speak@1` publishes
  * on `meta` and `core:outlet/attach-audio@1` records.
  * @experimental
  */
@@ -243,6 +248,12 @@ export interface SpokenMeta {
 	readonly template: string | null
 	/** ISO 8601, when it was spoken. */
 	readonly at: string
+	/**
+	 * 🚧 The line's spoken files in play order — `files.id`, as each `core:audio` part's `data.assetId`.
+	 * Written by `attach-audio@1` at commit. Absent (a record written before the list existed): the newest
+	 * `core:audio` part is the line's audio. A person's voice note is never in it.
+	 */
+	readonly assetIds?: readonly number[]
 }
 
 // ── Templates ───────────────────────────────────────────────────────────────

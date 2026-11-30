@@ -6,10 +6,10 @@
 	 *
 	 * - **Left, what the last run is doing** (`messages.turn-line-run`): a
 	 *   status pill read off the newest reply in this log — *Last run
-	 *   failed · <the row's error>* — then *Review N changes* when proposals
+	 *   failed*, the row's error as the pill's title — then *Review N changes* when proposals
 	 *   wait for the viewer. While a reply streams it says nothing: the row
-	 *   says it beside the name, and the run's card above the composer too
-	 *   (owner, 2026-11-13). At rest it says nothing (polish parity L1,
+	 *   says it beside the name, and the run's card above the composer names the
+	 *   run and leaves the status to the row (owner, 2026-11-13). At rest it says nothing (polish parity L1,
 	 *   2026-10-24: one control row under the log): *Wren replied · 6.2 s*,
 	 *   *Last run stopped* and *Inspect run* are the newest reply's ⋮ menu's
 	 *   (`MessageControls`), and the pill is *Review N changes* alone when
@@ -113,15 +113,21 @@
 	/**
 	 * The pill while something needs saying here: the last run failed. A reply
 	 * being written says nothing on this line: its own row says *Wren is
-	 * typing* beside the name, and the run's card above the composer says it
-	 * with the step; a third copy here was noise (owner, 2026-11-13). A
+	 * typing* beside the name, and the run's card above the composer names the
+	 * run and leaves the status to the row; a second copy here was noise
+	 * (owner, 2026-11-13). A
 	 * finished or stopped run says nothing either: its reply's ⋮ menu says it.
 	 */
 	const status = $derived.by((): string => {
 		if (!reply || !turnState) return ""
-		if (turnState === "failed") return `Last run failed · ${reply.error!.message}`
+		if (turnState === "failed") return "Last run failed"
 		return ""
 	})
+
+	/** The failed run's reason, the pill's title; empty when the run did not fail. */
+	const statusReason = $derived(
+		reply && turnState === "failed" ? (reply.error?.message ?? "") : ""
+	)
 
 	const waiting = $derived(dossier?.state.waiting ?? [])
 	/**
@@ -253,7 +259,7 @@
 						type="button"
 						data-widget-part="messages.turn-line-status turn-line.status"
 						data-turn-state={turnState ?? undefined}
-						title={status || reviewLabel}
+						title={statusReason || reviewLabel}
 					>
 						<span data-widget-part="messages.turn-line-status-text turn-line.status-text">{status || reviewLabel}</span>
 						<sp-icon name="chevron-up" size="12" data-widget-part="messages.turn-line-status-more turn-line.status-more"></sp-icon>
@@ -308,7 +314,7 @@
 					<span data-widget-part="messages.turn-line-status-text turn-line.status-text">{backgroundLine}</span>
 				</span>
 			{:else}
-				<span data-widget-part="messages.turn-line-status turn-line.status" data-turn-state={turnState ?? undefined} title={status}>
+				<span data-widget-part="messages.turn-line-status turn-line.status" data-turn-state={turnState ?? undefined} title={statusReason || undefined}>
 					<span data-widget-part="messages.turn-line-status-text turn-line.status-text">{status}</span>
 				</span>
 			{/if}
@@ -404,15 +410,18 @@
 					</button>
 				{/if}
 			{:else if turnState === "failed" && replyIsLast && reply}
-				<button
-					type="button"
-					data-widget-part="messages.turn-line-retry turn-line.retry"
-					title="Write this reply again"
-					onclick={() => conv.invoke("retry", reply)}
-				>
-					<sp-icon name="refresh-cw" size="14"></sp-icon>
-					<span>Try again</span>
-				</button>
+				<!-- Absent unless the viewer may rerun this line (`rerunnable`); a line with no verdict keeps it. -->
+				{#if conv.line(reply.id).rerunnable !== false}
+					<button
+						type="button"
+						data-widget-part="messages.turn-line-retry turn-line.retry"
+						title="Write this reply again"
+						onclick={() => conv.invoke("retry", reply)}
+					>
+						<sp-icon name="refresh-cw" size="14"></sp-icon>
+						<span>Try again</span>
+					</button>
+				{/if}
 			{:else}
 				<NextCharacterBlock
 					order={dossier.turn.order}
@@ -428,6 +437,7 @@
 					viewerUserId={conv.ctx.viewer.v1.userId}
 					waitingFor={dossier.turn.waitingFor ?? []}
 					viewerIsOwner={!!dossier.isOwner}
+					standstill={dossier.turn.standstill}
 					onContinue={(channel) => void conv.request("fire-turn", { channel })}
 					onSomeoneElse={() => void conv.request("pick-turn", {})}
 				/>

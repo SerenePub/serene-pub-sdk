@@ -3,10 +3,9 @@
  * our own words: one coaching inn at a crossroads, four pieces of world lore,
  * and one lead that opens the first scene (a storm night). Compendium mode
  * `referenced`: Freeform has no compendium, so nothing is derived. It has no
- * cast on purpose: the innkeeper, Nell Haverly, is offered as a starter
- * character on the home wizard's Pick a character step instead (defined in the
- * app, `src/lib/shared/characters/starterCharacter.ts`), so making a lorebook
- * from this primer never writes a second Nell. `registry/primers.ts` declares it.
+ * cast on purpose: the household lives in the entries, and the characters who
+ * play in it are the player's own. Entries that name the keeper are that
+ * world's text, not a character record. `registry/primers.ts` declares it.
  */
 import type { PrimerContent, PrimerProps } from '@serene-pub/sdk'
 

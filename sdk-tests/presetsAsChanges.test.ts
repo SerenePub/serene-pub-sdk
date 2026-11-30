@@ -16,6 +16,8 @@ import {
 	effectiveRegistrations,
 	presetChangesOf,
 	declarationFindings,
+	presetLevelFindings,
+	routineGroup,
 	everyNTurns,
 	afterEachScene,
 	coreEvents,
@@ -296,6 +298,89 @@ describe('R2 · presets are changes on the genre’s defaults', () => {
 				read: { params: { b: 2 }, prompts: { system: 'X' } },
 			})
 		})
+	})
+})
+
+describe('🚧 routine groups in a preset', () => {
+	const scenes = routineGroup(everyNTurns({ n: 2 }), { key: 'scenes' })
+	const world = routineGroup(everyNTurns({ n: 9 }), { key: 'world-turns' })
+
+	test('a preset that only declares routine groups keeps them', () => {
+		const p = preset({ slug: 'g-only', genre: storyGenre, label: 'G', groups: [scenes] })
+		assert.deepEqual(p.registrations!.groups, [scenes])
+		assert.equal('register' in p.registrations!, false)
+	})
+
+	test('changeGroups are stored by key, with the fields that differ', () => {
+		const p = preset({
+			slug: 'cg',
+			genre: storyGenre,
+			label: 'C',
+			changeGroups: [{ of: scenes, run: 'parallel', caps: { maxRunsInRow: 3 } }],
+		})
+		assert.deepEqual(p.registrations!.changeGroups, [
+			{ key: 'scenes', caps: { maxRunsInRow: 3 }, run: 'parallel' },
+		])
+	})
+
+	test('change: [{ of, group }] is stored as the routine group key', () => {
+		const p = preset({
+			slug: 'cm',
+			genre: storyGenre,
+			label: 'C',
+			change: [{ of: sweepReg, group: scenes }],
+		})
+		assert.deepEqual(p.registrations!.change, [{ key: sweepReg.key, group: 'scenes' }])
+	})
+
+	test('a bad routine group throws with the sentence', () => {
+		assert.throws(
+			() => preset({ slug: 'b1', genre: storyGenre, label: 'B', groups: [{} as never] }),
+			/\.groups\[0\] is not a routine group — make it with routineGroup\(cadence, \{ key \}\)/,
+		)
+		assert.throws(
+			() => preset({ slug: 'b2', genre: storyGenre, label: 'B', groups: 'x' as never }),
+			/\.groups is a list of routine groups/,
+		)
+		assert.throws(
+			() =>
+				preset({
+					slug: 'b3',
+					genre: storyGenre,
+					label: 'B',
+					change: [{ of: sweepReg, group: 'scenes' as never }],
+				}),
+			/\.change\[0\]\.group is not a routine group — pass routineGroup\(…\)/,
+		)
+		assert.throws(
+			() =>
+				preset({
+					slug: 'b4',
+					genre: storyGenre,
+					label: 'B',
+					changeGroups: [{ of: scenes, nope: 1 } as never],
+				}),
+			/'nope' is not something a preset changes/,
+		)
+	})
+
+	test('presetLevelFindings: the routine group check runs only when genreGroups is given', () => {
+		const p = preset({
+			slug: 'lvl',
+			genre: storyGenre,
+			label: 'L',
+			groups: [world],
+			changeGroups: [
+				{ of: scenes, run: 'parallel' },
+				{ of: world, run: 'parallel' },
+			],
+		})
+		const defaults = genreDefaultsOf(storyGenre)!.registrations
+		assert.deepEqual(presetLevelFindings(p, defaults), [])
+		assert.deepEqual(presetLevelFindings(p, defaults, [scenes]), [])
+		const found = presetLevelFindings(p, defaults, [])
+		assert.equal(found.length, 1)
+		assert.match(found[0]!, /changes routine group 'scenes', which its genre's defaults do not declare/)
 	})
 })
 

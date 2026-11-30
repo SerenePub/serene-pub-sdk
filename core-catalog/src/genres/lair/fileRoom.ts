@@ -8,7 +8,7 @@ import * as C from '@serene-pub/contracts'
 import { SANCTUM_CHANNEL } from '../../registry/genres.js'
 import { bareEntryTypeId, locationEntryType } from '../../registry/entries.js'
 import { applyWiring, jsonPart, scriptStep, textPart, wiring } from '../../shared/calls.js'
-import { CASTELLAN, LAIR_ROOM_DRAFT_SCHEMA } from './names.js'
+import { CASTELLAN, LAIR_ROOM_DRAFT_SCHEMA, LAIR_SHOW_OUTCOMES_KEY } from './names.js'
 import { LAIR_ROOM_SCRIPT } from './scripts.js'
 
 /*
@@ -80,6 +80,7 @@ export const LAIR_FILE_ROOM_VERSION = '1.0.0'
 export const lairFileRoomSpec = () => {
 	const w = wiring()
 	return compile(
+		jsonPart(
 		spec(LAIR_FILE_ROOM_SPEC_ID, {
 			version: LAIR_FILE_ROOM_VERSION,
 			taxonomy: { role: 'action' },
@@ -123,7 +124,13 @@ export const lairFileRoomSpec = () => {
 				],
 			},
 		})
-			.inlet('input', C.userMessage.v1(), { suits: [] })
+			.inlet('input', C.userMessage.v1(), { suits: [] }),
+			w,
+			'showOutcomes',
+			($) => $.input.fields,
+			LAIR_SHOW_OUTCOMES_KEY,
+			'Show outcomes',
+		)
 			.gather('gather', { mode: 'parallel' }, (b) =>
 				b
 					/** The message the press was made on — one row, by id. */
@@ -132,6 +139,7 @@ export const lairFileRoomSpec = () => {
 							C.sessionHistory.v1({
 								scope: $.input.sessionScope,
 								messageId: $.input.messageId,
+								outcomeNumbers: $.showOutcomes.main,
 								params: slot.params(),
 							}),
 						),

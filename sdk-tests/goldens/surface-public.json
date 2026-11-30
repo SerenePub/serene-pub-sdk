@@ -40,7 +40,6 @@
 	},
 	"@serene-pub/core-catalog": {
 		".": [
-			"TURN_ORDER_EVENTS",
 			"TurnStrategyPin",
 			"chatGenre",
 			"coreWidgets",

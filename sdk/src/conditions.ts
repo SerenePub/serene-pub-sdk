@@ -49,6 +49,7 @@
  */
 
 import { readPath, truthy as isTruthy } from './predicates.js'
+import { formatChannel, parseChannel } from './channels.js'
 import { getAttributeSlot, slotSlug, type AttributeSlotDecl, type SlotAppliesTo } from './attributes.js'
 import { getStatShape } from './statShapes.js'
 import type { FieldDecl } from './settings.js'
@@ -557,7 +558,7 @@ type AnnexOf<O> = O extends { readonly annex?: infer A }
 
 /**
  * 🚧 The host's fixed facts a condition may test (A5): whether the session is
- * generating, its turn, round and last speaker (R51, R52), the open form's action, the backdrop, each cast member's current
+ * generating, its turn, round and last speaker (R51, R52), the round of a story channel by name, the open form's action, the backdrop, each cast member's current
  * sprite, which invokable functions the session's rules use (S3), and — on an action that carries one — the message (`item.*` in the
  * published values; absent elsewhere, so a condition on it reads false).
  * @experimental
@@ -570,6 +571,10 @@ export interface SessionHostFacts {
 	readonly turn: ConditionProp<number, 'number'>
 	/** 🚧 `session.round` — the round in progress on the story's lane, counted from 1 (R52). */
 	readonly round: ConditionProp<number, 'number'>
+	/**
+	 * 🚧 `session.rounds.<channel>` — the round in progress on one of the genre's story channels, counted from 1 (CP1). `main`'s equals `session.round`; a channel that is not a story channel reads as absent, so a condition on it is false.
+	 */
+	readonly rounds: (channel: string) => ConditionProp<number, 'number'>
 	/** 🚧 `session.lastSpeaker` — who took the last turn on the story's lane: a participant reference, or `narrator` (R51). */
 	readonly lastSpeaker: ConditionProp<string, 'string'>
 	/** `session.openForm.action` — the action that answers the open form, when one is open. */
@@ -690,6 +695,14 @@ function hostFacts(): SessionHostFacts {
 		generating: prop('session.generating', 'boolean') as ConditionProp<boolean, 'boolean'>,
 		turn: prop('session.turn', 'number') as ConditionProp<number, 'number'>,
 		round: prop('session.round', 'number') as ConditionProp<number, 'number'>,
+		rounds: (channel: string) => {
+			const slug = typeof channel === 'string' && channel ? formatChannel(parseChannel(channel)) : ''
+			if (!slug || slug.includes('.') || slug.includes('*'))
+				throw new Error(
+					"s.rounds(channel): name a channel by its slug — 'main', or one the genre declares with lore: 'story'",
+				)
+			return prop(`session.rounds.${slug}`, 'number') as ConditionProp<number, 'number'>
+		},
 		lastSpeaker: prop('session.lastSpeaker', 'string') as ConditionProp<string, 'string'>,
 		openForm: Object.freeze({ action: prop('session.openForm.action', 'string') }) as SessionHostFacts['openForm'],
 		backdrop: Object.freeze({ set: prop('backdrop.set', 'boolean'), mediaId: prop('backdrop.mediaId', 'number') }) as SessionHostFacts['backdrop'],

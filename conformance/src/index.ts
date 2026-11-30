@@ -53,6 +53,7 @@ import type { Descriptor } from '@serene-pub/sdk'
 import { swapFitFinding } from '@serene-pub/sdk'
 import { declaredNodeParams } from '@serene-pub/sdk'
 import { rulesetCatalogueFindings, type RulesetDecl, type RulesetTemplate } from '@serene-pub/sdk'
+import { turnOrderOptionFindings, type StoredTurnOrderOption } from '@serene-pub/sdk'
 import { probeBinding, probeCtxFor } from '@serene-pub/sdk/testing'
 
 export * from './components.js'
@@ -261,6 +262,11 @@ export interface ShippedCatalogue {
 	rulesets?: readonly RulesetDecl[]
 	/** 🚧 The ruleset templates it ships (`rulesetTemplates()`), for C38. */
 	rulesetTemplates?: readonly RulesetTemplate[]
+	/**
+	 * 🚧 The turn order options the catalogue adds to genres it names (genre as
+	 * id), for C42.
+	 */
+	turnOrderOptions?: readonly StoredTurnOrderOption[]
 }
 
 /** @experimental C29's evidence: one genre's event map and the termination policy of each node that has one. */
@@ -2041,7 +2047,7 @@ export const REQUIREMENTS: Requirement[] = [
 				const pinned = await host.pinnedDefinition(s.spec, s.node)
 				if (!pinned) {
 					failed.push(
-						`${at}: this host seats nothing at '${s.node}' of '${s.spec}' — name the node the control swaps (read its strategyNode, never assume a key)`,
+						`${at}: this host seats nothing at '${s.node}' of '${s.spec}' — name a node that offers swaps (its expose.swaps), never assume a key`,
 					)
 					continue
 				}
@@ -2228,6 +2234,39 @@ export const REQUIREMENTS: Requirement[] = [
 			must(!failures.length, failures.join('\n'))
 		},
 	},
+	{
+		id: 'C41',
+		law: 'programme 2.3, TC2 (owner 2026-11-18)',
+		title: 'on an event where one registration runs, every shipped genre’s defaults and every preset mark at most one registration default',
+		consequence:
+			'Two defaults leave which turn order a new session runs to the order the rows were read in, and nobody can tell from the session which one plays.',
+		async check(host, fx, report) {
+			const shipped = await host.shipped?.()
+			if (!shipped)
+				return report.skip('the host declares no catalogue — supply `shipped()` for its defaults to be judged')
+			const failures = new Set<string>()
+			for (const { layer, decls } of shippedDefaultMarks(shipped))
+				for (const m of doorFindings(shipped, decls, layer, 'registration default')) failures.add(m)
+			must(!failures.size, [...failures].join('\n'))
+		},
+	},
+	{
+		id: 'C42',
+		law: 'TQ1, TQ2, TQ4 (owner 2026-11-19)',
+		title: 'every turn order option a catalogue adds to a genre it names registers on Turn order asked, is labelled, marks no default and runs a pipeline the catalogue ships',
+		consequence:
+			'An option that marks a default changes a genre it does not own, one without a label is offered to a person as an id, and one that runs a pipeline nobody ships fails on the first turn it is picked.',
+		async check(host, fx, report) {
+			const shipped = await host.shipped?.()
+			if (!shipped?.turnOrderOptions)
+				return report.skip('the catalogue adds no turn order options — supply `shipped().turnOrderOptions` for them to be judged')
+			const { errors } = turnOrderOptionFindings(shipped.turnOrderOptions, {
+				pipelines: new Map((shipped.pipelines ?? []).map((d) => [d.id, d])),
+				genres: new Set(shipped.genres.map((g) => g.id)),
+			})
+			must(!errors.length, errors.join('\n'))
+		},
+	},
 ]
 
 // ── C39: lore writes ────────────────────────────────────────────────────────
@@ -2295,6 +2334,22 @@ function shippedRegistrations(shipped: ShippedCatalogue): Array<{ layer: string;
 		const g = shipped.genres.find((x) => x.id === p.genre)
 		const added = presetChangesOf(p, genreDefaultsOf(g)?.registrations).register
 		if (added?.length) out.push({ layer: `preset '${p.slug}'`, decls: added })
+	}
+	return out
+}
+
+/** C41's read: each genre's defaults, and each preset's effective registrations over them. */
+function shippedDefaultMarks(shipped: ShippedCatalogue): Array<{ layer: string; decls: readonly RegistrationDecl[] }> {
+	const out: Array<{ layer: string; decls: readonly RegistrationDecl[] }> = []
+	for (const g of shipped.genres) {
+		const decls = genreDefaultsOf(g)?.registrations
+		if (decls?.length) out.push({ layer: `the defaults of '${g.id}'`, decls })
+	}
+	for (const p of shipped.presets) {
+		const g = shipped.genres.find((x) => x.id === p.genre)
+		const defaults = genreDefaultsOf(g)?.registrations
+		const decls = effectiveRegistrations(defaults, presetChangesOf(p, defaults))
+		if (decls.length) out.push({ layer: `preset '${p.slug}'`, decls })
 	}
 	return out
 }

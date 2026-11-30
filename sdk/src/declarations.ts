@@ -21,6 +21,7 @@
  * @ruling D-1
  */
 
+import { assertSpecId, parseSpecId } from './identity.js'
 import type { WidgetDecl } from './layout.js'
 import { coreWidgetIds, widgetReadsFindings } from './widgetDecls.js'
 import type {
@@ -35,17 +36,19 @@ import type {
 } from './announce.js'
 import { presetVariableLayoutFindings } from './announce.js'
 import { COMPONENT_FRAMEWORKS, type ComponentDecl } from './extension.js'
-import { CONVERSATION_WIDGET_ID, TURN_ORDER_CHANGED_IS_INTERNAL, sessionEvents, type GenreDecl } from './genres.js'
+import { CONVERSATION_WIDGET_ID, TURN_ORDER_CHANGED_IS_INTERNAL, genreWarnings, sessionEvents, type GenreDecl } from './genres.js'
 import { drawnWidgetIds, validateSessionLayout, widgetOfInstance } from './sessionLayout.js'
 import { SAVE_MESSAGE_SPEC_ID, eventsLockFindings, getDefinition, swapFitFinding } from './descriptors.js'
-import { eventById, isEventId, notADeclaredEvent } from './events.js'
+import { CORE_EVENTS, eventById, eventIdOf, isEventId, notADeclaredEvent } from './events.js'
 import {
 	effectiveRegistrations,
 	presetChangesOf,
 	registrationFindings,
 	type RegistrationDecl,
 } from './registrations.js'
-import { genreDefaultsOf } from './genres.js'
+import { presetProvisoWarnings } from './provisos.js'
+import { assertGenreId, genreDefaultsOf, genres as registeredGenres, getGenre } from './genres.js'
+import { pluginRuleRef } from './pluginRuleRef.js'
 import type { SpecDocument } from './document.js'
 import type { BuiltSpec } from './builder.js'
 import { actionDocumentFindings, actionsOf, slashCollisions } from './actions.js'
@@ -80,6 +83,11 @@ export interface DeclaredPackage {
 	 * @ruling R29
 	 */
 	swaps?: readonly (SwapContribution | StoredSwapContribution)[]
+	/**
+	 * Turn order options this package adds to genres it names.
+	 * @ruling TQ1, TQ2, TQ4 (owner 2026-11-19)
+	 */
+	turnOrderOptions?: readonly (TurnOrderOptionDecl | StoredTurnOrderOption)[]
 	/** Events this package declares, with who may record them. */
 	events?: readonly StoredEventDeclaration[]
 	/**
@@ -125,6 +133,149 @@ export const storedSwap = (c: SwapContribution | StoredSwapContribution): Stored
 	node: c?.node,
 	definition: typeof c?.definition === 'string' ? c.definition : (c?.definition?.id ?? ''),
 })
+
+/**
+ * One turn order option a plugin adds to a genre it names — `{ genre: storyGenre,
+ * option: register(coreEvents.turnOrderAsked, natural, { label: 'Natural hand-off' }) }`.
+ * The option never marks `default`: a plugin never changes a genre's default.
+ * @experimental
+ * @ruling TQ1, TQ2, TQ4 (owner 2026-11-19)
+ */
+export interface TurnOrderOptionDecl {
+	/** The genre it is offered in — the genre value, or its id for one you cannot import. Never this package's own genre. */
+	genre: GenreDecl | string
+	/** A registration on Turn order asked, made by `register()`. */
+	option: RegistrationDecl
+}
+
+/** As stored in the manifest: the genre read down to its id. @experimental */
+export interface StoredTurnOrderOption {
+	genre: string
+	option: RegistrationDecl
+}
+
+/**
+ * The stored form of an option — the genre read down to its id; the option is
+ * the same object, so the registration door still recognises `register()`'s.
+ * @experimental
+ */
+export const storedTurnOrderOption = (o: TurnOrderOptionDecl | StoredTurnOrderOption): StoredTurnOrderOption => ({
+	genre: typeof o?.genre === 'string' ? o.genre : ((o?.genre as { id?: string } | undefined)?.id ?? ''),
+	option: o?.option,
+})
+
+/**
+ * Turn order options a package adds to genres it names. Each is a registration
+ * on Turn order asked, labelled, marking no default, running a pipeline the
+ * package ships (a model is asked only through core's turn advise, R53), in a
+ * genre that is not this package's own. A genre that is neither core's nor the
+ * package's is accepted and not required: the instance offers the option once
+ * that genre arrives. Reads both the authored and the stored form.
+ * @experimental
+ * @ruling TQ1, TQ2, TQ4 (owner 2026-11-19)
+ */
+export function turnOrderOptionFindings(
+	options: readonly (TurnOrderOptionDecl | StoredTurnOrderOption)[],
+	ctx: {
+		/** The package's namespace; optional (a catalogue judged without one). */
+		ns?: string
+		/** The package's own pipelines, by spec id. */
+		pipelines: ReadonlyMap<string, AnnouncedSpec>
+		/** The package's own genre ids. */
+		genres?: ReadonlySet<string>
+		/** Whether a `core:` genre id is one core ships. Absent: the genre registry, when it holds core's genres; otherwise not judged. */
+		knownGenre?: (id: string) => boolean
+		/** Filled with the core events the options register on (a requirement on the host's version). */
+		requires?: Set<string>
+	},
+): { errors: string[]; warnings: string[] } {
+	const errors: string[] = []
+	const warnings: string[] = []
+	const asked = eventIdOf(CORE_EVENTS.turnOrderAsked)
+	const seen = new Set<string>()
+	for (const [i, raw] of options.entries()) {
+		const { genre, option } = storedTurnOrderOption(raw)
+		const at = `turnOrderOptions[${i}] ('${genre}')`
+		if (!option || typeof option !== 'object' || !option.trigger || typeof option.pipeline !== 'string') {
+			errors.push(`${at}.option is not a registration — make it with register(coreEvents.turnOrderAsked, pipeline, { label })`)
+			continue
+		}
+		let idProblem = false
+		try {
+			assertGenreId(genre)
+		} catch {
+			idProblem = true
+			errors.push(
+				`${at}: '${genre}' is not a genre id — name a genre by its value or its id ('core:genre/story', 'acme.rp:genre/mystery')`,
+			)
+		}
+		const own = ctx.genres?.has(genre) || (ctx.ns !== undefined && genre.startsWith(`${ctx.ns}:`))
+		if (!idProblem && own)
+			errors.push(
+				`${at}: this package's own genre has its options in its defaults — register them with withGenreDefaults, marking one default: true`,
+			)
+		if (!idProblem && !own && genre.startsWith('core:')) {
+			const known = ctx.knownGenre
+				? ctx.knownGenre(genre)
+				: registeredGenres().some((g) => g.id.startsWith('core:'))
+					? getGenre(genre) !== undefined
+					: true
+			if (!known)
+				errors.push(
+					`${at}: core ships no genre '${genre}' — name one core ships, by value from @serene-pub/core-catalog`,
+				)
+		}
+		if (option.trigger.family !== 'event' || option.trigger.event !== asked)
+			errors.push(
+				`${at}: a turn order option registers on Turn order asked ('${asked}') — register(coreEvents.turnOrderAsked, …)`,
+			)
+		if (option.default !== undefined)
+			errors.push(
+				`${at}: a plugin never changes a genre's default — the genre's own default stays its default; drop default`,
+			)
+		errors.push(...i18nFindings(option.label, `${at}.option.label`, { required: true }))
+		const spec = ctx.pipelines.get(option.pipeline)
+		if (!spec)
+			errors.push(
+				`${at}: runs '${option.pipeline}', which this package does not ship — add it to pipelines`,
+			)
+		else {
+			const lock = (spec as { input?: { genre?: string } }).input?.genre
+			if (lock !== undefined && lock !== genre)
+				errors.push(
+					`${at}: runs '${option.pipeline}', which is locked to genre '${lock}' — build the option for the genre it names`,
+				)
+			for (const n of spec.nodes as ReadonlyArray<{ key: string; definitionId: string; definitionVersion: number }>) {
+				const def = getDefinition(`${n.definitionId}@${n.definitionVersion}`)
+				if (!def) continue
+				const slots = Object.values(def.slots ?? {}) as Array<{ kind?: string }>
+				const usesConnection = slots.some((s) => s?.kind === 'connection')
+				const refused =
+					(usesConnection && !def.id.startsWith('core:')) ||
+					(def.kind === 'oracle' && usesConnection && def.id.replace(/@\d+$/, '') !== 'core:oracle/turn-advise')
+				if (refused)
+					errors.push(
+						`${at}: the step '${n.key}' uses a connection (${def.id}) — a plugin's turn order option asks a model only through core's turn advise (core:oracle/turn-advise, the strategy modelTurnOrder pins); a plugin's code never touches connection data or calls a model (R53)` +
+							pluginRuleRef('connections'),
+					)
+			}
+		}
+		const dup = `${genre} ${option.key}`
+		if (seen.has(dup))
+			errors.push(`${at}: the option '${option.key}' is already added to this genre — add each option once`)
+		seen.add(dup)
+		for (const f of registrationFindings([option], {
+			pipeline: (id) => ctx.pipelines.get(id),
+			external: (id) => !ctx.pipelines.has(id),
+			layer: at,
+		}))
+			// A default is the genre's own: an option marks none, and rule 6 refuses one that does.
+			if (f.law !== 'registration default') (f.severity === 'error' ? errors : warnings).push(`${f.message} — ${f.fix}`)
+		if (option.trigger.family === 'event' && option.trigger.event.startsWith('core:event/'))
+			ctx.requires?.add(option.trigger.event)
+	}
+	return { errors, warnings }
+}
 
 /**
  * Swaps as authored: the spec is a value and the definition a pin. A
@@ -512,6 +663,18 @@ export function actionGenres(
 	return out
 }
 
+/** A versionless spec id with an owner: `owner:slug`, no `@`. */
+function isPipelineId(id: unknown): id is string {
+	if (typeof id !== 'string' || id.includes('@')) return false
+	if (parseSpecId(id).owner === undefined) return false
+	try {
+		assertSpecId(id)
+		return true
+	} catch {
+		return false
+	}
+}
+
 /**
  * Prompts: slugs unique per POOL, which is `(node type, slot)`.
  *
@@ -526,12 +689,31 @@ export function actionGenres(
  * would make every install fail permanently on a requirement nothing can ever
  * satisfy, where the real failure mode is mild and self-announcing: the row
  * seeds into a pool no installed pipeline offers, and is simply never shown.
+ *
+ * `forPipeline` is held to the same shape as a spec id with an owner and no
+ * version pin. When `ns` is given, one in this package's own namespace must be
+ * a pipeline in `declaredSpecs`. That refusal is this function's own rule, not
+ * a copy of `configFindings`, which records another package's spec as a
+ * requirement: a prompt's pipeline never is one, so another package's id is
+ * accepted and not added to `requires`.
  * @experimental
  */
-export function promptFindings(prompts: readonly PromptDecl[]): string[] {
+export function promptFindings(
+	prompts: readonly PromptDecl[],
+	ns?: string,
+	declaredSpecs?: ReadonlyMap<string, AnnouncedSpec>,
+): string[] {
 	const out: string[] = []
 	const seen = new Set<string>()
 	for (const pr of prompts) {
+		const fp: unknown = pr.forPipeline
+		if (fp !== undefined) {
+			if (!isPipelineId(fp)) out.push(`prompt '${pr.slug}'.forPipeline is a pipeline id — '<owner>:spec/<name>'`)
+			else if (ns !== undefined && fp.startsWith(`${ns}:`) && !declaredSpecs?.has(fp))
+				out.push(
+					`prompt '${pr.slug}' is filed under '${fp}', which this package does not declare — declare that pipeline, or name one that exists`,
+				)
+		}
 		out.push(...i18nFindings(pr.label, `prompt '${pr.slug}'.label`, { required: true }))
 		const pool = `${pr.nodeType}#${pr.slot}`
 		const key = `${pool}#${pr.slug}`
@@ -1028,6 +1210,38 @@ export function todoHoles(configs: readonly ConfigDecl[]): CoverageReport['todos
 }
 
 /**
+ * 🚧 A genre with a field `showDice` whose registered pipeline reads the
+ * session history (`core:query/session-history`) without wiring its
+ * `outcomeNumbers`: that read is kept free of outcome numbers by the field's
+ * spelling, which core reads until 0.7. A read inside a junction branch is a
+ * node like any other. One line per genre and pipeline.
+ * @internal
+ */
+function outcomeNumbersWarnings(genres: readonly GenreDecl[], pipelines: readonly AnnouncedSpec[]): string[] {
+	const out: string[] = []
+	const byId = new Map(pipelines.map((s) => [s.id, s]))
+	for (const g of genres) {
+		const fields = (g.shape?.fields ?? {}) as Record<string, unknown>
+		if (!Object.prototype.hasOwnProperty.call(fields, 'showDice')) continue
+		const registered = [...new Set((genreDefaultsOf(g)?.registrations ?? []).map((r) => r.pipeline))]
+		for (const id of registered) {
+			const spec = byId.get(id)
+			if (!spec) continue
+			const unwired = (spec.nodes as ReadonlyArray<{ definitionId: string; config?: Record<string, unknown> }>).some(
+				(n) =>
+					n.definitionId === 'core:query/session-history' &&
+					!Object.prototype.hasOwnProperty.call(n.config ?? {}, 'outcomeNumbers'),
+			)
+			if (unwired)
+				out.push(
+					`genre '${g.id}': pipeline '${id}' reads the session history without wiring outcomeNumbers, so core keeps outcome numbers out of that read's prompt by the field's spelling 'showDice' until 0.7. Wire session-history's outcomeNumbers from the field.`,
+				)
+		}
+	}
+	return out
+}
+
+/**
  * Every check above, over one package's declarations — what both authoring
  * surfaces run so that one mistake gets one sentence wherever it was written.
  * @experimental
@@ -1048,7 +1262,7 @@ export function declarationFindings(p: DeclaredPackage): DeclarationFindings {
 		...contributedActionFindings(pipelines, actionGenres(genres, p.presets ?? [])),
 		...exposeSwapFindings(pipelines),
 		...swapContributionFindings(p.swaps ?? [], p.ns, declaredSpecs),
-		...promptFindings(p.prompts ?? []),
+		...promptFindings(p.prompts ?? [], p.ns, declaredSpecs),
 		...configFindings(configs, declaredSpecs, requires),
 		...eventDeclarationFindings(p.events ?? [], p.ns, pipelines, declaredGenres, requires, p.presets ?? []),
 		...annexDeclarationFindings(p.ns, pipelines, p.annexFields),
@@ -1069,9 +1283,16 @@ export function declarationFindings(p: DeclaredPackage): DeclarationFindings {
 		requires,
 	)
 	const registrations = registrationDeclarationFindings(p.ns, genres, p.presets ?? [], declaredSpecs, requires)
+	const options = turnOrderOptionFindings(p.turnOrderOptions ?? [], {
+		ns: p.ns,
+		pipelines: declaredSpecs,
+		genres: new Set(declaredGenres.keys()),
+		requires,
+	})
 	errors.push(
 		...presets.errors,
 		...registrations.errors,
+		...options.errors,
 		...surfaceFindings(p.surfaces),
 		...componentFindings(p.components ?? []),
 		...widgetComponentFindings(genres, p.components ?? []),
@@ -1082,7 +1303,16 @@ export function declarationFindings(p: DeclaredPackage): DeclarationFindings {
 
 	return {
 		errors,
-		warnings: [...layouts.warnings, ...registrations.warnings],
+		warnings: [
+			...layouts.warnings,
+			...registrations.warnings,
+			...options.warnings,
+			...genres.flatMap(genreWarnings),
+			...(p.presets ?? []).flatMap((preset) =>
+				presetProvisoWarnings(preset, declaredGenres.get(preset.genre) ?? getGenre(preset.genre)),
+			),
+			...outcomeNumbersWarnings(genres, pipelines),
+		],
 		coverage: { presets: presets.coverage, todos: todoHoles(configs) },
 		// Never the package's own ids: core locks on its own events and
 		// requires nothing of itself.

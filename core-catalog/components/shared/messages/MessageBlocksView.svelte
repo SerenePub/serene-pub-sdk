@@ -434,7 +434,7 @@
 						{:else if d.type === "enum"}
 							<sp-combobox
 								data-widget-part="messages.block-select"
-								label={key}
+								label={fieldLabel(key, d)}
 								value={String(formDrafts[i]?.[key] ?? d.default ?? "")}
 								onchange={(e: CustomEvent<{ value: string }>) =>
 									editField(i, key, e.detail.value)}

@@ -1072,3 +1072,12 @@ describe('🚧 check methods (D1, 2026-10-22): chance is pluggable, never assume
 		has(rulesetWarnings({ ...props, id: 'acme.rs:ruleset/n@1' } as never), 'natural-without-die')
 	})
 })
+
+describe('a ruleset option exposing a template (G7)', () => {
+	test('rulesetWarnings names it', () => {
+		const props = { name: 'Tpl', options: { fields: { template: { type: 'enum', label: 'Template', members: [{ key: 'a', label: 'A' }, { key: 'b', label: 'B' }], default: 'a', reach: 'owner' } } } } as unknown as RulesetProps
+		const lines = rulesetWarnings({ ...props, id: 'acme.rs:ruleset/tpl@1' } as never).filter((w) => w.includes('named like a template setting'))
+		assert.equal(lines.length, 1)
+		assert.match(lines[0]!, /^acme\.rs:ruleset\/tpl@1\.options\.fields\.template: /)
+	})
+})

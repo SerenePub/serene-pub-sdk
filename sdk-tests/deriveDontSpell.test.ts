@@ -137,7 +137,8 @@ const RULED: ReadonlyArray<{
 		// 2026-11-10: 169 → 174 — hist-D1: the crawl's death marks the fallen deceased (the ledger's `deceased` list, each item's `member` and `changes`) and its turn and rest move the session story clock (the ledger's and the rest's `clock`).
 		// 2026-11-11: 174 → 179 — bench-L3: a companion's fate benches its seat and marks its cast member (the ledger's `companionFates` list, each item's `seat`, `benched`, `member` and `changes`).
 		// 2026-11-13: 179 → 181 — lore-match: the sweep's and *Remember things*' brief with the entries shown, read back as text (`briefText`).
-		count: 181,
+		// 2026-11-21: +10 — cpl-H2: the Lair's Show outcomes field read once per document for its history reads' `outcomeNumbers` (seven Lair documents; the answer-form, reckoning and turn-order factories when given `outcomeNumbersFrom`). The count stood 4 over its ruling before this lane; those 4 are another lane's to account for.
+		count: 191,
 		why: "each call picks one field of a model's JSON answer, or of a script step's document, or one text it carries ('notes', 'name'): a path into data a model or a script writes, which no declaration names",
 	},
 	{

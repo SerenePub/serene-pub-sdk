@@ -248,14 +248,22 @@ describe('the addition is additive', () => {
 		// Moved 2026-11-04 (build 3, ★T-2): the narrator field's label *Narrator's turn*. (was '184ecbc0022b8e')
 		// Moved 2026-11-05 (lane ed, B1): the create spec's `meta.genre` carries the genre's `settings` (owner sheet latitude); the app's specHashes pin moved the same day. (was '1251225374524a')
 		// Moved 2026-11-08 (image-gen playtest Q2, owner ruling): a `seats` junction after `seed` closes the main composer at create when no character or persona seat exists (lifted by the turn order's `emptyCast` gate); empty branches removed the same day. The app's specHashes pin moved with it. (was 'e5c4687fcf3f9')
-		assert.equal(canonicalHash(createStorySpec() as any), '1ceb1bd52f96e9' /* moved 2026-11-13: Story's `history` (Back one message per press) is a genre property now, out of `shape` where nothing read it. (was '2ccd9cc23d00f') */)
+		// Moved 2026-11-13: Story's `history` (Back one message per press) is a genre property now, out of `shape` where nothing read it. (was '2ccd9cc23d00f')
+		// Moved 2026-11-18 (tc-1e, TC1): Story's `autoAdvance` is the boolean switch, it declares `autoAdvanceRuns`, and `turnMode` is gone. (was '1ceb1bd52f96e9')
+		// Moved 2026-11-20 (cpl-H1, owner G3D): Story's shape declares `provisos: { sheetLatitude: { owner: 'ownerSheetLatitude' } }`. (was '1c8a93e0615b44')
+		// Moved 2026-11-29 (ux2-D, owner go): Story's purpose sentences say what a setting costs as waiting, not as model calls; only sentences changed. Not proven by deletion; the app's specHashes pin moves with it. (was '1b8cb5b51714ca')
+		assert.equal(canonicalHash(createStorySpec() as any), '4a666af3248a6')
 		// Adventure's create spec retired 2026-10-19 (folded into Story; its
 		// last pin was '2b63bc55e3597'). 🚧 Chat, the assistant, is new: a
 		// fresh id that declares `writes`, so it is no witness to the claim
 		// above; pinned here so a change to it is seen.
 		// Moved 2026-10-20 (PLAN-layering lane 3): the inlet names no genre — `{ suits: [session-created] }`, locks retired — and the author preset is the declared defaults (`.defaults()`). (was '63c78ba748cb9')
 		// Moved 2026-11-04 (M2e lane D): `group`/`reach` keys on Chat's fields. (was '1180def0f20ddf')
-		assert.equal(canonicalHash(createAssistantSpec() as any), '14096089e55f27')
+		// Moved 2026-11-18 (tc-1e, TC1): Chat declares the `autoAdvance` switch and its create spec carries the genre's `settings` (`autoAdvanceRuns: 'next'`). (was '14096089e55f27')
+		// Moved 2026-11-20 (scn-1, owner SC1/SC2): Chat's shape declares `scenario: true`. Proven: with that one value back to `false` the document hashes to the old pin. (was '1d49264157214f')
+		// Moved 2026-11-20 (cpl-H1, owner G3D): Chat's shape declares `provisos: { toolKinds: 'tools' }`. (was '15ca081743fe5e')
+		// Moved 2026-11-29 (ux2-D, owner go): Chat's purpose sentences say what a setting costs as waiting, not as model calls; only sentences changed. (was '18cf48ecf967b')
+		assert.equal(canonicalHash(createAssistantSpec() as any), '1bf6f5b305955f')
 	})
 
 	test('Guide’s moved, once, because Guide now declares something', () => {
@@ -278,7 +286,9 @@ describe('the addition is additive', () => {
 		// Moved 2026-10-28 (speech build, lane D; pinned by lane V): Guide declares the four speech fields — its first `fields` map. Proven: that map removed hashes back to the old pin. (was 'c06cc623f9142')
 		// Moved 2026-10-31 (M2c path B; re-pinned by E): the Guide genre declares `writes.library { characters, lorebooks }`. (was '135f054ab8ea7f')
 		// Moved 2026-11-04 (M2e lane D): `group`/`reach` keys on Guide's fields. (was '950a043b9ff9')
-		assert.equal(canonicalHash(createGuideSpec() as any), '6ee7b4f737222')
+		// Moved 2026-11-18 (tc-1e, TC1): the Guide declares the `autoAdvance` switch and its create spec carries the genre's `settings` (`autoAdvanceRuns: 'next'`). (was '6ee7b4f737222')
+		// Moved 2026-11-20 (cpl-H1, owner G3D): the Guide declares `provisos: {}` (it names no rule core enforces). (was '3bd0f1dccbccb')
+		assert.equal(canonicalHash(createGuideSpec() as any), '1cbb47915a7dc3')
 	})
 })
 

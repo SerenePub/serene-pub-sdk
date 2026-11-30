@@ -5,10 +5,11 @@
  * 2 rounds (`core:query/scene-boundaries@1`'s `depth`).
  *
  * It owns finding and placing scene boundaries a couple of rounds late:
- * `core:query/scene-boundaries@1` reads the session's `main` channel for where
- * the day or the place changed, or another moment chosen under Scenes, and
- * each boundary it finds goes through the existing outlet
- * (`core:outlet/propose-scene-cue@1`), one at a time in line order. The
+ * `core:query/scene-boundaries@1` reads every story lane of the session (`main`
+ * and each `lore: 'story'` channel) for where the day or the place changed, or
+ * another moment chosen under Scenes, and each boundary it finds goes through
+ * the existing outlet (`core:outlet/propose-scene-cue@1`) on its own lane, one
+ * at a time in line order. The
  * session's scene mode decides what a placed scene cue becomes: a scene
  * begun, or a *New scene?* suggestion.
  *
@@ -59,24 +60,31 @@ export const sceneBoundariesSpec = () => {
 			.each('boundary', { over: ($) => $.find.main, max: 20, mode: 'sequential' }, (m) =>
 				textPart(
 					textPart(
-						jsonPart(m, w, 'at', ($) => $[ITEM], 'at', 'Where the scene begins'),
+						textPart(
+							jsonPart(m, w, 'at', ($) => $[ITEM], 'at', 'Where the scene begins'),
+							w,
+							'trigger',
+							($) => $[ITEM],
+							'trigger',
+							'What began it',
+						),
 						w,
-						'trigger',
+						'reason',
 						($) => $[ITEM],
-						'trigger',
-						'What began it',
+						'reason',
+						'Why it began',
 					),
 					w,
-					'reason',
+					'lane',
 					($) => $[ITEM],
-					'reason',
-					'Why it began',
+					'channel',
+					'Its lane',
 				).outlet(
 					'place',
 					($) =>
 						C.proposeSceneCue.v1({
 							at: $.at.main,
-							channel: 'main',
+							channel: $.lane.text,
 							reason: $.reason.text,
 							trigger: $.trigger.text,
 							params: slot.params(),

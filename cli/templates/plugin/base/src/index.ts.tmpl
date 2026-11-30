@@ -22,6 +22,12 @@ import {
 	ok,
 	pin,
 	S,
+{{#genre}}
+	coreEvents,
+	register,
+	use,
+	withGenreDefaults,
+{{/genre}}
 {{#panel}}
 	component,
 	widget,
@@ -29,7 +35,7 @@ import {
 } from '@serene-pub/sdk'
 {{#genre}}
 
-import { {{genreVar}} } from './genre.js'
+import { {{genreVar}}, CAUSES, turnOrder } from './genre.js'
 import { createSessionSpec } from './specs/create.js'
 import { respondSpec } from './specs/respond.js'
 {{/genre}}
@@ -137,6 +143,42 @@ const SYSTEM_PROMPT = [
 {{#genre}}
 const createSession = createSessionSpec()
 const respond = respondSpec()
+
+/**
+ * What a session of the genre starts from, one registration each: the create
+ * pipeline, the saved message, the reply, and the turn order option. Kept in
+ * an object so a preset can name each one.
+ *
+ * The turn order option is marked `default`: the one a session uses until
+ * somebody picks another. The label is what the owner reads.
+ *
+ * ✎ CHANGE: the option's label, and what else a session starts with.
+ */
+export const registrations = {
+	create: register(coreEvents.sessionCreated, createSession),
+	save: register(coreEvents.messageOffered, use('core:spec/save-message')),
+	respond: register(coreEvents.messageRespond, respond),
+	turnOrder: register(coreEvents.turnOrderAsked, turnOrder, {
+		label: 'Round robin',
+		when: { on: 'event.asked', in: CAUSES },
+		default: true,
+	}),
+}
+
+/**
+ * The genre with its defaults; ship this one, not the bare declaration. The
+ * pipelines import the genre, so it cannot import them back.
+ *
+ * `autoAdvanceRuns` is how far Auto-advance runs: `next` starts one turn. A
+ * genre that declares the field and states no extent never fires, and
+ * `serene-pub build` warns about it.
+ *
+ * ✎ CHANGE: `autoAdvanceRuns`.
+ */
+const {{genreVar}}Shipped = withGenreDefaults({{genreVar}}, {
+	registrations: Object.values(registrations),
+	settings: { autoAdvanceRuns: 'next' },
+})
 {{/genre}}
 {{#action}}
 const ask = askSpec()
@@ -164,10 +206,11 @@ export const extension = defineExtension({
 {{/storage}}
 	],
 {{#genre}}
-	genres: [{{genreVar}}],
+	genres: [{{genreVar}}Shipped],
 	pipelines: [
 		createSession,
 		respond,
+		turnOrder,
 {{#action}}
 		ask,
 		answer,
@@ -198,7 +241,7 @@ export const extension = defineExtension({
 	presets: [
 		{
 			slug: '{{presetSlug}}',
-			genre: {{genreVar}},
+			genre: {{genreVar}}Shipped,
 			label: '{{displayName}}',
 			description: '✎ CHANGE: what a person is choosing when they pick this preset.',
 			bindings: [createSession, respond],

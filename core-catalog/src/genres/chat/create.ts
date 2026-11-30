@@ -29,6 +29,8 @@ export const createAssistantSpec = () =>
 				family: chatGenre.family,
 				description: chatGenre.description,
 				shape: chatGenre.shape,
+				// The genre's pinned settings ride the row (how far Auto-advance runs).
+				settings: chatGenre.settings,
 				// The event surface rides the row (24 §5): the dashboard and
 				// the preset editor SELECT it, never re-derive it.
 				events: chatGenre.events as Record<string, { required?: boolean; open?: boolean }>,

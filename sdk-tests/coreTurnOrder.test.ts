@@ -17,7 +17,6 @@ import type {
 } from '@serene-pub/sdk'
 import {
 	TURN_ORDER_DEFAULTS,
-	TURN_STRATEGY_NAMES,
 	readTurnOrderSettings,
 	turnOrderView,
 	turnStrategyName,
@@ -147,11 +146,9 @@ describe('strategy names', () => {
 			C.turnAdvise,
 		]
 		for (const p of pins) {
-			const bare = p.id.replace(/@\d+$/, '')
 			const name = (p.descriptor as { i18n?: { name?: { en?: string } } }).i18n?.name?.en
-			assert.equal(TURN_STRATEGY_NAMES[bare], name, p.id)
+			assert.equal(turnStrategyName(p.id, en), name, p.id)
 		}
-		assert.equal(Object.keys(TURN_STRATEGY_NAMES).length, pins.length)
 	})
 	test('a stored id with or without its version; a plugin strategy by its slug; none when unnamed', () => {
 		assert.equal(turnStrategyName('core:task/turn-manual@1', en), 'Manual')

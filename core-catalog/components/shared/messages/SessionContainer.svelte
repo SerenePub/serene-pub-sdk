@@ -249,13 +249,26 @@
 		orderedMessages(messages, order)
 	)
 
+	/** 🚧 ★ The settle line a channel reads (CP10): its own, when the dossier carries one for
+	 *  its lane; otherwise `main`'s (a line on no story channel rides `main`). */
+	function settledLineOn(channel: unknown): number | null {
+		const lane = laneOf(channel)
+		const by = conv.dossier?.settledThroughBy
+		if (by && typeof by === "object" && Object.prototype.hasOwnProperty.call(by, lane)) {
+			const own = by[lane]
+			return typeof own === "number" ? own : null
+		}
+		return conv.settledThrough ?? null
+	}
+
 	/** 🚧 The settle line's one mark (pr-6 R-a/R-b, sprint 2): after the newest settled
 	 *  line this copy shows, on its lane. */
 	let settledMarkAfter = $derived.by((): number | null => {
-		const line = conv.settledThrough
+		void conv.dossier?.settledThroughBy
+		void conv.settledThrough
+		const line = settledLineOn(conv.lane.current)
 		if (line === null) return null
 		void laneKey
-		void conv.lane.current
 		return untrack(() => {
 			let best: number | null = null
 			for (const m of messages.filter((m) => shownOnLane(m)))
@@ -732,7 +745,7 @@
 									? undefined
 									: "")}
 							data-row-kind={conv.rowKind(msg) ?? undefined}
-							data-history-settled={conv.settledThrough !== null && msg.id <= conv.settledThrough ? "" : undefined}
+							data-history-settled={(settledLineOn(msg.channel) ?? -1) >= msg.id ? "" : undefined}
 						>
 							{#if folded(msg)}
 								{@const isOpen = openFolds.has(msg.id)}

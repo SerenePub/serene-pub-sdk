@@ -81,6 +81,21 @@ describe('the plain half', () => {
 		assert.deepEqual(quiet.earlier, [])
 	})
 
+	test('a note is its own sentence, never a run, and always shows', () => {
+		const sentence = '“Scene boundaries” and “Scene summaries” now run together, with the settings of “Scene boundaries”.'
+		const wrote = [{ kind: 'entry', entityId: 1, action: 'insert' }]
+		const answer = (e: RoutineLogV1['entries'][number]): RoutineLogV1 => ({ lastInteractionAt: null, entries: [e] })
+		const note = routineLogView(answer(entry({ kind: 'remarked', reason: sentence, wrote })), ROUTINE_LOG_DEFAULTS, NOW).earlier[0]!
+		assert.equal(note.outcome, sentence)
+		assert.equal(note.kind, 'remarked')
+		assert.equal(note.wrote, null)
+		const quiet = routineLogView(answer(entry({ kind: 'remarked', reason: sentence })), { ...ROUTINE_LOG_DEFAULTS, skipped: false }, NOW)
+		assert.deepEqual(quiet.earlier.map((l) => l.outcome), [sentence])
+		assert.equal(routineLogView(answer(entry({ kind: 'remarked' })), ROUTINE_LOG_DEFAULTS, NOW).earlier[0]!.outcome, 'Note')
+		const unknown = routineLogView(answer(entry({ kind: 'newer' as never, reason: 'Something new' })), ROUTINE_LOG_DEFAULTS, NOW).earlier[0]!
+		assert.equal(unknown.outcome, 'Something new')
+	})
+
 	test('nothing yet says so; words for what was written and when', () => {
 		assert.equal(routineLogView({ lastInteractionAt: null, entries: [] }, ROUTINE_LOG_DEFAULTS, NOW).empty, 'No routine has run in this session yet.')
 		assert.equal(wroteWords([{ kind: 'message', entityId: 1, action: 'insert' }]), '1 message')

@@ -164,7 +164,7 @@
 	{@const listId = `session-run-steps-${run.runId}`}
 	<li
 		data-widget-part="session-runs.entry row"
-		data-outcome={run.outcome}
+		data-outcome={run.routineKind ? undefined : run.outcome}
 		data-preview={run.preview ? "" : undefined}
 		data-open={isOpen ? "" : undefined}
 		data-depth={run.depth > 0 ? run.depth : undefined}
@@ -176,7 +176,9 @@
 		{/if}
 		<span data-widget-part="session-runs.started-by">{startedBy(run, sourceOf(run.runId))}</span>
 		<span data-widget-part="session-runs.when">{t(run.when)}</span>
-		<span data-widget-part="session-runs.duration">{t(run.duration)}</span>
+		{#if run.duration}
+			<span data-widget-part="session-runs.duration">{t(run.duration)}</span>
+		{/if}
 		{#if run.tokens}
 			<span data-widget-part="session-runs.tokens">{t(run.tokens)}</span>
 		{/if}
@@ -184,16 +186,18 @@
 			<span data-widget-part="session-runs.stopped-at">{run.stoppedAt}</span>
 		{/if}
 		<span data-widget-part="session-runs.actions">
-			<button
-				type="button"
-				data-widget-part="session-runs.steps-toggle"
-				aria-expanded={isOpen}
-				aria-controls={listId}
-				onclick={() => toggleSteps(run)}
-			>
-				<sp-icon name="list-tree" size="12"></sp-icon>
-				{t("Steps")}
-			</button>
+			{#if !run.routineKind}
+				<button
+					type="button"
+					data-widget-part="session-runs.steps-toggle"
+					aria-expanded={isOpen}
+					aria-controls={listId}
+					onclick={() => toggleSteps(run)}
+				>
+					<sp-icon name="list-tree" size="12"></sp-icon>
+					{t("Steps")}
+				</button>
+			{/if}
 			<button
 				type="button"
 				data-widget-part="session-runs.inspect"

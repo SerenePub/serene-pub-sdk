@@ -178,8 +178,10 @@ export const SP_HOST_ELEMENTS = {
 			'🚧 `playing` (1.8; heading audio control 2026-10-29; core\'s alone) — present, the page plays it; absent after present, the page pauses it. ' +
 			'An element that lands without it is left alone, so `autoplay` still plays. A play the browser refuses is answered with a `pause` event. ' +
 			'The page plays one sound at a time: another player starting pauses this one, and its `pause` arrives. ' +
-			'The element\'s own `play` / `pause` / `ended` events stay the truth; to start over, draw a fresh element.',
-		[...ARIA, 'src', 'controls', 'preload', 'autoplay', 'playing'],
+			'The element\'s own `play` / `pause` / `ended` events stay the truth; to start over, draw a fresh element. ' +
+			'🚧 `playlist` (1.10, spoken audio as an ordered list of files) — space-separated app media URLs, each judged as `src`; with it the PAGE owns `src`: it plays the files in order on the same element, moving to the next in its own `ended` handler, skipping one that fails to load, and putting the first back after the last. ' +
+			'On a playlist element the events\' detail adds `playlistIndex` (0-based) and `playlistLength`, and `pause` · `ended` · `timeupdate` · `loadedmetadata` of a move between files are not delivered, so `ended` arrives once, after the last file; `error` carries `{ playlistIndex, playlistLength }` for the file that failed.',
+		[...ARIA, 'src', 'controls', 'preload', 'autoplay', 'playing', 'playlist'],
 		['error', 'play', 'pause', 'ended', 'timeupdate', 'loadedmetadata'],
 	),
 	video: plain(
@@ -289,10 +291,10 @@ export const SP_HOST_ELEMENTS = {
 		doc: 'A host-owned slider. `input` (while dragging) and `change` (on release) carry `{ value }`.',
 	},
 	'sp-combobox': {
-		attributes: ['value', 'placeholder', 'disabled', 'label', 'class'],
+		attributes: ['value', 'placeholder', 'disabled', 'label', 'trigger-label', 'class'],
 		events: ['input', 'change'],
 		children: ['sp-option'],
-		doc: 'A host-owned searchable select. `input` carries `{ query }` as the person types; `change` carries `{ value }`.',
+		doc: 'A host-owned searchable select. `input` carries `{ query }` as the person types; `change` carries `{ value }`. `trigger-label` names the button that opens the list for a screen reader (absent: "Show options for ‹label›" when `label` is set).',
 	},
 	'sp-option': {
 		attributes: ['value', 'disabled', 'class'],
@@ -634,6 +636,11 @@ export function hostAttributeValueFinding(tag: string, attribute: string, value:
 		return v === 'async' || v === 'sync' || v === 'auto' ? undefined : `img decoding '${value}' — async, sync or auto`
 	if ((t === 'audio' || t === 'video') && attribute === 'preload')
 		return v === 'none' || v === 'metadata' || v === 'auto' ? undefined : `${t} preload '${value}' — none, metadata or auto`
+	if (t === 'audio' && attribute === 'playlist') {
+		const bad = v.split(/\s+/).find((token) => token && !isAppMedia(token))
+		if (!v) return `audio playlist '${value}' — the app's media only, space-separated`
+		return bad === undefined ? undefined : `audio playlist '${bad}' — the app's media only, space-separated`
+	}
 	if (t === 'track' && attribute === 'kind')
 		return ['captions', 'subtitles', 'descriptions', 'chapters'].includes(v)
 			? undefined
@@ -845,4 +852,4 @@ export function hostElementsDts(): string {
  * the suite says which to bump. `doc` strings are not the shape.
  * @ruling F1, R22
  */
-export const HOST_ELEMENTS_VERSION = '1.8' as const
+export const HOST_ELEMENTS_VERSION = '1.10' as const

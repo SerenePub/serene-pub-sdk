@@ -1,11 +1,14 @@
 /**
- * The Lair's turn order: `turnOrderSpec` (`factories/turnOrder.ts`) for the Lair.
+ * The Lair's turn order: one narrator replies option on Turn order asked
+ * (`factories/turnOrder.ts`) for the Lair.
  */
 
 import * as C from '@serene-pub/contracts'
+import { eventIdOf, sessionEvents } from '@serene-pub/sdk'
 import { lairGenre } from '../../registry/genres.js'
-import { type TurnPoolParams, type TurnOrderHandle, TURN_ORDER_NARRATOR_EVENTS, turnOrderSpec, turnStrategyNode } from '../../factories/turnOrder.js'
+import { type TurnPoolParams, type TurnOrderHandle, narratorTurnOrder } from '../../factories/turnOrder.js'
 import { once } from '../../factories/once.js'
+import { LAIR_SHOW_OUTCOMES_KEY } from './names.js'
 
 /** @experimental */
 export const LAIR_TURN_ORDER_SPEC_ID = 'core:spec/lair-turn-order'
@@ -26,22 +29,51 @@ export const LAIR_TURN_ORDER_SPEC_ID = 'core:spec/lair-turn-order'
  */
 const PARTY: TurnPoolParams = { characters: 'active', envoys: 'none' }
 
-/** The Lair's turn order, by value — hand `build()` and `strategyNode` to `swaps` (R26). @experimental */
+/**
+ * The four causes: a row landing, a row leaving (deleted, or hidden and shown
+ * again), and a branch's birth. The order is one narrator entry or none —
+ * decided by whether the newest visible row is a person's — so exactly the
+ * events that change which row is newest move it. A cast change or a settings
+ * save cannot, and recomputing on them would be reads for a document that
+ * cannot differ.
+ *
+ * Delete and hide are here (lair pass F6/B9, 2026-09-27) so the order stays
+ * honest after a person removes the narrator's last reply: the line they
+ * wrote is newest again, and the narrator is ready. Both carry an `edit`
+ * cause, which auto-advance never fires on.
+ */
+const CAUSES = [
+	sessionEvents.messageCompleted,
+	sessionEvents.messageDeleted,
+	sessionEvents.messageHidden,
+	sessionEvents.sessionBranched,
+].map(eventIdOf)
+
+const build = once(() =>
+	narratorTurnOrder(lairGenre, {
+		id: LAIR_TURN_ORDER_SPEC_ID,
+		// The delvers its plans name take character turns.
+		pool: PARTY,
+		// Every channel (R6): a line on the Sanctum prepares the
+		// Castellan's reply there, as a line on `main` prepares its turn.
+		historyChannel: '*',
+		outcomeNumbersFrom: LAIR_SHOW_OUTCOMES_KEY,
+	}),
+)
+
+/** The Lair's turn order, by value (R26). @experimental */
 export const lairTurnOrder: TurnOrderHandle = {
 	genre: lairGenre,
 	spec: LAIR_TURN_ORDER_SPEC_ID,
-	events: TURN_ORDER_NARRATOR_EVENTS,
-	build: once(() =>
-		turnOrderSpec({
-			id: LAIR_TURN_ORDER_SPEC_ID,
-			genre: lairGenre,
-			events: TURN_ORDER_NARRATOR_EVENTS,
-			strategy: C.turnNarrator,
-			// The delvers its plans name take character turns.
-			pool: PARTY,
-			// Every channel (R6): a line on the Sanctum prepares the
-			// Castellan's reply there, as a line on `main` prepares its turn.
-			historyChannel: '*',
-		})),
-	strategyNode: turnStrategyNode({}),
+	build,
+	options: [
+		{
+			spec: LAIR_TURN_ORDER_SPEC_ID,
+			build,
+			label: 'Narrator replies',
+			strategy: C.turnNarrator.id,
+			when: { on: 'event.asked', in: CAUSES },
+			default: true,
+		},
+	],
 }

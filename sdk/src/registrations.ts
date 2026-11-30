@@ -29,6 +29,14 @@
  * trigger is a different registration. Two alike in one layer warn, never
  * refuse (R34).
  *
+ * ## One registration runs
+ *
+ * An event declared `runsOne` runs exactly one of its registrations: the
+ * session's choice, else the one marked `default: true`. Each registration is
+ * an option a session's owner picks, named by its `label`. A later layer's
+ * `default` replaces the earlier layers' (`effectiveRegistrations`); the door
+ * refuses two marks in one layer and warns when none is marked.
+ *
  * ## Objects first; strings warn (R30, A18)
  *
  * `register()` takes the declared objects — an event (`coreEvents.…`, a
@@ -45,6 +53,7 @@ import type { ExternalRef, PresetDecl } from './announce.js'
 import type { Finding } from './validate.js'
 import { i18nFindings, type I18n } from './i18n.js'
 import {
+	CORE_EVENTS,
 	EVENT_ID,
 	eventById,
 	eventIdOf,
@@ -63,6 +72,7 @@ import {
 	type CadenceRef,
 } from './cadences.js'
 import { conditionFindings, type ConditionDecl } from './conditions.js'
+import { CLAUSE_MODES, type ClauseMode } from './clauses.js'
 import { fitOf } from './entities.js'
 import { actionsOf, isActionIdentity, type NormalizedAction } from './actions.js'
 import { getDefinition, templateExposureOf } from './descriptors.js'
@@ -110,15 +120,16 @@ export type RoutineMode = 'off' | 'review' | 'full'
 export const ROUTINE_MODES: readonly RoutineMode[] = ['off', 'review', 'full']
 
 /**
- * The per-routine cron caps (R11) — each at most the owner's user setting,
- * which is at most the system's. For routines on the system clock.
+ * A routine's run limit (R11, RG2) — each at most the owner's user setting,
+ * which is at most the system's. It counts a routine group's runs (a routine
+ * with no routine group is one of its own), and is valid on any cadence.
  * @experimental
- * @ruling R11
+ * @ruling R11, RG2
  */
 export interface RoutineCaps {
 	/** How long the session may go without a person's interaction before the routine stops running. */
 	readonly idleTimeoutMinutes?: number
-	/** How many system-clock routine runs may happen since the last interaction. */
+	/** How many runs may happen since the last interaction. */
 	readonly maxRunsInRow?: number
 }
 
@@ -134,7 +145,11 @@ export interface RegistrationDecl {
 	readonly trigger: Trigger
 	/** The spec id of the pipeline that runs. */
 	readonly pipeline: string
-	/** Runs only when this holds over the session's published values (R31: absent = always). */
+	/**
+	 * Runs only when this holds over the session's published values (R31: absent = always). A
+	 * registration on an event also reads that event's payload, under the reserved name `event`
+	 * (`event.asked` on Turn order asked); an action's or a routine's `when` has no event to read.
+	 */
 	readonly when?: ConditionDecl
 	/** Changes to the pipeline's declared defaults (R38). */
 	readonly values?: RegistrationValues
@@ -144,7 +159,10 @@ export interface RegistrationDecl {
 	readonly mode?: RoutineMode
 	/** Routines only (R18): default false — a firing that finds one waiting is refused. */
 	readonly allowStacking?: boolean
-	/** Routines on the system clock only (R11), an administrator's. */
+	/**
+	 * Routines only (R11, RG2), an administrator's: the run limit counts a routine group's runs (a
+	 * routine with no routine group is one of its own); valid on any cadence.
+	 */
 	readonly caps?: RoutineCaps
 	/**
 	 * 🚧 How old a line must be before this registration's run may name it in `sources` — a message
@@ -152,14 +170,56 @@ export interface RegistrationDecl {
 	 * 20 for a routine, 0 for an action or an event (a person vouches; the scene closed).
 	 */
 	readonly minAge?: number
-	/** What the settings call it, when not the pipeline's name. */
+	/**
+	 * What the settings call it, when not the pipeline's name — on an event where one registration
+	 * runs, the name of the option a session's owner picks.
+	 */
 	readonly label?: I18n
+	/**
+	 * 🚧 On an event where one registration runs (`EventDef.runsOne`): the one that
+	 * runs when the session chose none. At most one per event in a layer; a later
+	 * layer's mark replaces the earlier layers' (`effectiveRegistrations`). Refused
+	 * on any other trigger (`registrationFindings`).
+	 * ⚠ Not a pipeline's default preset (`.defaults()`), not a field's `default` value.
+	 * @ruling programme 2.3, TC2, TN1 (owner 2026-11-18)
+	 */
+	readonly default?: true
+	/**
+	 * 🚧 The routine group this routine belongs to (its key). Set by `register(routineGroup(…), …)`
+	 * or a preset's `change: [{ of, group }]`. Absent: the routine is a routine group of its own
+	 * (the host's reading); the SDK never adds `group` to such a declaration.
+	 */
+	readonly group?: string
+}
+
+/**
+ * 🚧 A routine group: routines that share one cadence, one `when`, one stacking switch and one
+ * run limit (RG1, RG2). Made with `routineGroup(cadence, { key, … })`; a routine joins it with
+ * `register(group, pipeline)` or a preset's `change: [{ of, group }]`. A routine with no routine
+ * group is a routine group of its own (the host's reading).
+ * @experimental
+ * @ruling RG1, RG2, RG3, RN1
+ */
+export interface RoutineGroupDecl {
+	/** Author-chosen slug: lowercase letters, digits and dashes. */
+	readonly key: string
+	/** When the routine group fires. */
+	readonly cadence: CadenceRef
+	readonly label?: I18n
+	/** Over the session's published values; a routine group has no event to read. */
+	readonly when?: ConditionDecl
+	/** Default false — a firing that finds one waiting is refused. */
+	readonly allowStacking?: boolean
+	/** The routine group's run limit. */
+	readonly caps?: RoutineCaps
+	/** How its routines run: `sequential` (default, one after another) or `parallel` (side by side). */
+	readonly run?: ClauseMode
 }
 
 /** What `register()` takes beside the trigger and the pipeline. @experimental */
-export type RegistrationOptions = Omit<RegistrationDecl, 'key' | 'trigger' | 'pipeline'>
+export type RegistrationOptions = Omit<RegistrationDecl, 'key' | 'trigger' | 'pipeline' | 'group'>
 
-const OPTION_KEYS = ['when', 'values', 'order', 'mode', 'allowStacking', 'caps', 'label', 'minAge'] as const
+const OPTION_KEYS = ['when', 'values', 'order', 'mode', 'allowStacking', 'caps', 'label', 'minAge', 'default'] as const
 
 /** 🚧 The routine default (ruled 2026-10-24). @experimental */
 export const DEFAULT_ROUTINE_MIN_AGE = 20
@@ -231,10 +291,64 @@ export function actionHandlesOf(s: {
 
 /** What `register()` accepts as a trigger: the declared objects, or a string (warned, R30). @experimental */
 export type TriggerInput =
-	EventDef | SessionEventDecl | ActionHandle | CadenceRef | Trigger | string
+	EventDef | SessionEventDecl | ActionHandle | CadenceRef | RoutineGroupDecl | Trigger | string
 
 /** What `register()` accepts as a pipeline: the spec you built or compiled, `use('…')`, or a string (warned, R30). @experimental */
 export type PipelineInput = BuiltSpec | SpecDocument | ExternalRef | string
+
+// ── Routine groups ──────────────────────────────────────────────────────────
+
+const ROUTINE_GROUP_KEY = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
+const ROUTINE_GROUP_OPTION_KEYS = ['key', 'label', 'when', 'allowStacking', 'caps', 'run'] as const
+
+const isRoutineGroupShaped = (v: unknown): v is RoutineGroupDecl =>
+	!!v &&
+	typeof v === 'object' &&
+	typeof (v as RoutineGroupDecl).key === 'string' &&
+	isCadenceRef((v as RoutineGroupDecl).cadence)
+
+/**
+ * 🚧 Declare a routine group: routines that fire together on `cadence`, counted and limited as
+ * one. `key` is the author's slug (`scenes`, `world-turns`). A routine joins it with
+ * `register(group, pipeline)` or a preset's `change: [{ of, group }]`. Judges nothing but the
+ * shape; the values are `routineGroupFindings`'s.
+ * @experimental
+ * @ruling RG1, RG2, RG3, RN1
+ */
+export function routineGroup(
+	cadence: CadenceRef,
+	opts: {
+		key: string
+		label?: I18n
+		when?: ConditionDecl
+		allowStacking?: boolean
+		caps?: RoutineCaps
+		run?: ClauseMode
+	},
+): RoutineGroupDecl {
+	if (!isCadenceRef(cadence))
+		throw new Error(
+			'routineGroup(): the first argument is a cadence — everyNRounds({ n: 2 }), everyNTurns(…), systemCron(…), …',
+		)
+	if (!opts || typeof opts !== 'object' || Array.isArray(opts))
+		throw new Error('routineGroup(): options are an object — { key, label?, when?, allowStacking?, caps?, run? }')
+	for (const k of Object.keys(opts))
+		if (!(ROUTINE_GROUP_OPTION_KEYS as readonly string[]).includes(k))
+			throw new Error(
+				`routineGroup(): '${k}' is not a routine group option — one of ${ROUTINE_GROUP_OPTION_KEYS.join(', ')}`,
+			)
+	if (typeof opts.key !== 'string' || !ROUTINE_GROUP_KEY.test(opts.key))
+		throw new Error(
+			"routineGroup(): key is a slug of lowercase letters, digits and dashes — name it like 'scenes' or 'world-turns'",
+		)
+	return Object.freeze({
+		key: opts.key,
+		cadence,
+		...Object.fromEntries(
+			ROUTINE_GROUP_OPTION_KEYS.filter((k) => k !== 'key' && opts[k] !== undefined).map((k) => [k, opts[k]]),
+		),
+	}) as RoutineGroupDecl
+}
 
 // ── Keys ────────────────────────────────────────────────────────────────────
 
@@ -301,7 +415,7 @@ const spelled = new WeakMap<object, string[]>()
 const ranges = new WeakMap<object, string>()
 
 /** A trigger read from what `register()` was handed; `spelled` names the strings. @internal */
-export function triggerOf(input: TriggerInput): { trigger: Trigger; spelled?: string } {
+export function triggerOf(input: TriggerInput): { trigger: Trigger; spelled?: string; group?: string } {
 	if (typeof input === 'string') {
 		if (EVENT_ID.test(input))
 			return { trigger: { family: 'event', event: input }, spelled: input }
@@ -320,6 +434,8 @@ export function triggerOf(input: TriggerInput): { trigger: Trigger; spelled?: st
 				`coreEvents.messageRespond, spec.actions.<key>, everyNTurns({ n: 5 })`,
 		)
 	}
+	if (isRoutineGroupShaped(input))
+		return { trigger: { family: 'routine', cadence: input.cadence }, group: input.key }
 	if (isSessionEventDecl(input) || isEventDef(input))
 		return { trigger: { family: 'event', event: eventIdOf(input) } }
 	if (isActionHandle(input)) return { trigger: { family: 'action', action: input.identity } }
@@ -362,7 +478,8 @@ export function pipelineOf(input: PipelineInput): { id: string; spelled?: string
  * key is derived (A8); `opts` are the registration's `when`, `values`,
  * `order` and, for a routine, `mode`, `allowStacking` and `caps`. Nothing
  * here refuses what the door judges (fit, cadence options, duplicates): call
- * `registrationFindings`, which a package build and a host both do.
+ * `registrationFindings`, which a package build and a host both do. A routine
+ * group (`routineGroup(…)`) as the trigger makes the routine a member of it.
  * @experimental
  * @ruling D1, A8, R30
  */
@@ -384,6 +501,7 @@ export function register(
 		key: registrationKeyOf(t.trigger, p.id),
 		trigger: Object.freeze({ ...t.trigger }) as Trigger,
 		pipeline: p.id,
+		...(t.group !== undefined ? { group: t.group } : {}),
 		...Object.fromEntries(
 			OPTION_KEYS.filter((k) => opts?.[k] !== undefined).map((k) => [k, opts[k]]),
 		),
@@ -494,6 +612,44 @@ const warn = (law: string, message: string, fix: string): Finding => ({
 	fix,
 })
 
+/** Every path a stored condition's leaves read. */
+function conditionPaths(c: unknown): string[] {
+	if (!c || typeof c !== 'object') return []
+	const o = c as { on?: unknown; all?: unknown; any?: unknown; not?: unknown }
+	if (typeof o.on === 'string') return [o.on]
+	const kids = Array.isArray(o.all) ? o.all : Array.isArray(o.any) ? o.any : o.not !== undefined ? [o.not] : []
+	return kids.flatMap(conditionPaths)
+}
+
+/** The definition of the outlet that writes a session's turn order. */
+const SET_TURN_ORDER_DEFINITION = 'core:outlet/set-turn-order'
+
+/** A run limit's two checks — whole numbers, within the system's — for a registration and a routine group alike. */
+function capsFindings(caps: RoutineCaps, at: string, ctx: RegistrationContext): Finding[] {
+	const out: Finding[] = []
+	for (const k of ['idleTimeoutMinutes', 'maxRunsInRow'] as const) {
+		const v = caps?.[k]
+		if (v === undefined) continue
+		if (typeof v !== 'number' || !Number.isInteger(v) || v < 1)
+			out.push(
+				err(
+					'registration caps',
+					`${at}: caps.${k} is a whole number, 1 or more`,
+					`set caps.${k} to a whole number`,
+				),
+			)
+		else if (ctx.caps?.[k] !== undefined && v > ctx.caps[k]!)
+			out.push(
+				err(
+					'registration caps',
+					`${at}: caps.${k} is ${v}, above the system's ${ctx.caps[k]}`,
+					`set it to ${ctx.caps[k]} or less — each layer is at most the one above (R11)`,
+				),
+			)
+	}
+	return out
+}
+
 /** The slots a registration's values may set (R38): never a connection. */
 const VALUE_SLOTS = [
 	'prompts',
@@ -518,7 +674,7 @@ const VALUE_SLOTS = [
  *    story clock, a session that has one;
  *  · the pipeline resolves, and **fits** the trigger (R4, R12);
  *  · routine-only fields (`mode`, `allowStacking`, `caps`) sit on routines,
- *    caps on the system clock and within the system's (R11);
+ *    caps within the system's (RG2);
  *  · `values` set the slots a registration may (never a connection), on
  *    nodes the pipeline has;
  *  · the pipeline exposes no model plumbing to the owner (ruled 10-12);
@@ -689,36 +845,7 @@ export function registrationFindings(
 					'leave it out for the default — 20 on a routine, 0 on an action or an event',
 				),
 			)
-		if (d.caps !== undefined) {
-			if (routine && cadenceClock(d.trigger.cadence as CadenceRef) !== 'system')
-				out.push(
-					warn(
-						'registration caps',
-						`${at}: caps apply to routines on the system clock, and this one is not`,
-						'drop caps',
-					),
-				)
-			for (const k of ['idleTimeoutMinutes', 'maxRunsInRow'] as const) {
-				const v = d.caps?.[k]
-				if (v === undefined) continue
-				if (typeof v !== 'number' || !Number.isInteger(v) || v < 1)
-					out.push(
-						err(
-							'registration caps',
-							`${at}: caps.${k} is a whole number, 1 or more`,
-							`set caps.${k} to a whole number`,
-						),
-					)
-				else if (ctx.caps?.[k] !== undefined && v > ctx.caps[k]!)
-					out.push(
-						err(
-							'registration caps',
-							`${at}: caps.${k} is ${v}, above the system's ${ctx.caps[k]}`,
-							`set it to ${ctx.caps[k]} or less — each layer is at most the one above (R11)`,
-						),
-					)
-			}
-		}
+		if (d.caps !== undefined) out.push(...capsFindings(d.caps, at, ctx))
 		if (
 			d.order !== undefined &&
 			(typeof d.order !== 'number' ||
@@ -732,7 +859,7 @@ export function registrationFindings(
 					'order registrations on one trigger with 0, 10, 20 …',
 				),
 			)
-		if (d.when !== undefined)
+		if (d.when !== undefined) {
 			for (const f of conditionFindings(d.when, `${at} when`))
 				out.push(
 					err(
@@ -741,6 +868,42 @@ export function registrationFindings(
 						'build the condition with the typed builders — isTrue(…), eq(…), and(…)',
 					),
 				)
+			if (d.trigger.family !== 'event' && conditionPaths(d.when).some((x) => x.startsWith('event.')))
+				out.push(
+					warn(
+						'registration when',
+						`${at}: an action's or routine's \`when\` has no event to read — 'event.…' is the payload of the event an event registration answers`,
+						"read a published value instead, or register on the event",
+					),
+				)
+		}
+		if (d.default !== undefined) {
+			const ev = d.trigger.family === 'event' ? d.trigger.event : undefined
+			if (d.default !== true)
+				out.push(
+					err(
+						'registration default',
+						`${at}: default is true or left out`,
+						'leave it out, or mark the one registration that runs when the session chose none with default: true',
+					),
+				)
+			else if (ev === undefined)
+				out.push(
+					err(
+						'registration default',
+						`${at}: 'default' belongs to a registration on an event where one registration runs — this one is on ${d.trigger.family === 'action' ? 'an action' : 'a routine'}`,
+						"drop 'default'",
+					),
+				)
+			else if (eventById(ev) && !eventById(ev)?.runsOne)
+				out.push(
+					err(
+						'registration default',
+						`${at}: 'default' belongs to a registration on an event where one registration runs — every registration on '${ev}' runs`,
+						"drop 'default'",
+					),
+				)
+		}
 		if (d.label !== undefined)
 			for (const f of i18nFindings(d.label, `${at} label`))
 				out.push(err('registration label', f, "a string or a locale map with 'en'"))
@@ -850,6 +1013,53 @@ export function registrationFindings(
 					'keep one: two alike are one registration (R34)',
 				),
 			)
+	// Two writers of one order: options on Turn order asked, and a registration on another event
+	// whose pipeline writes the turn order too.
+	if (ctx.pipeline) {
+		const asked = eventIdOf(CORE_EVENTS.turnOrderAsked)
+		const live = decls.filter(
+			(d) => d && typeof d === 'object' && d.trigger?.family === 'event' && typeof d.pipeline === 'string',
+		)
+		if (live.some((d) => d.trigger.family === 'event' && d.trigger.event === asked))
+			for (const d of live) {
+				if (d.trigger.family !== 'event' || d.trigger.event === asked || ctx.external?.(d.pipeline)) continue
+				const p = ctx.pipeline(d.pipeline)
+				if (p?.nodes.some((n) => n.definitionId === SET_TURN_ORDER_DEFINITION))
+					out.push(
+						warn(
+							'registration turn order',
+							`registrations${layer} register turn order options on Turn order asked and '${d.key}' still writes the turn order on '${d.trigger.event}' — two writers of one order`,
+							'drop the per-event turn-order registration; the options on Turn order asked write it',
+						),
+					)
+			}
+	}
+	const onOneEvent = new Map<string, RegistrationDecl[]>()
+	for (const d of decls) {
+		if (!d || typeof d !== 'object' || !d.trigger || typeof d.pipeline !== 'string') continue
+		if (!(families as readonly string[]).includes(d.trigger.family)) continue
+		if (d.trigger.family !== 'event' || eventById(d.trigger.event)?.runsOne !== true) continue
+		onOneEvent.set(d.trigger.event, [...(onOneEvent.get(d.trigger.event) ?? []), d])
+	}
+	for (const [ev, group] of onOneEvent) {
+		const marked = group.filter((d) => d.default === true)
+		if (marked.length > 1)
+			out.push(
+				err(
+					'registration default',
+					`${marked.length} registrations${layer} on '${ev}' are marked default (${marked.map((d) => `'${d.key}'`).join(', ')}) — one registration runs on it, so one is the default`,
+					'keep default: true on one of them',
+				),
+			)
+		else if (!marked.length)
+			out.push(
+				warn(
+					'registration default',
+					`registrations${layer} on '${ev}' mark none as default — a session that chose none has no option to run`,
+					'mark one: register(…, { default: true })',
+				),
+			)
+	}
 	if (ctx.pipeline)
 		for (const cycle of emitCycles(decls, ctx.pipeline))
 			out.push(
@@ -857,6 +1067,158 @@ export function registrationFindings(
 					'emits cycle',
 					`registrations${layer} form a cycle through emitted events: ${cycle.join(' → ')}`,
 					"break it — drop one registration, or a pipeline's emits (A12)",
+				),
+			)
+	return out
+}
+
+/**
+ * 🚧 **The routine group door**: the whole-list check a host calls beside
+ * `registrationFindings`, which stays per registration. It judges each routine
+ * group (shape, key, cadence, clock, `run`, stacking, run limit, `when`, label,
+ * duplicates), each registration's `group` (a routine's, naming a declared
+ * routine group, never restating what the routine group owns), and warns about
+ * a routine group no routine is in. A host passes the effective routine groups
+ * (`effectiveRoutineGroups`) with the effective registrations. `groups` of
+ * `null` or `undefined`: a check the context cannot support is skipped.
+ * @experimental
+ * @ruling RG1, RG2, RG3
+ */
+export function routineGroupFindings(
+	decls: readonly RegistrationDecl[],
+	groups: readonly RoutineGroupDecl[] | null | undefined,
+	ctx: RegistrationContext = {},
+): Finding[] {
+	if (groups === null || groups === undefined) return []
+	const out: Finding[] = []
+	const layer = ctx.layer ? ` in ${ctx.layer}` : ''
+	const counts = new Map<string, number>()
+	const declared = new Set<string>()
+	for (const [i, g] of groups.entries()) {
+		const gat = `routine group '${typeof g?.key === 'string' ? g.key : `#${i + 1}`}'${layer}`
+		if (!isRoutineGroupShaped(g)) {
+			out.push(err('routine group', `${gat} is not a routine group`, 'make it with routineGroup(cadence, { key })'))
+			continue
+		}
+		counts.set(g.key, (counts.get(g.key) ?? 0) + 1)
+		declared.add(g.key)
+		if (!ROUTINE_GROUP_KEY.test(g.key))
+			out.push(
+				err(
+					'routine group',
+					`${gat}: the key is lowercase letters, digits and dashes`,
+					"name it like 'scenes' or 'world-turns'",
+				),
+			)
+		for (const f of cadenceOptionFindings(g.cadence, `${gat} cadence`))
+			out.push(
+				err(
+					'cadence options',
+					f,
+					'state the cadence with its ready-made function — everyNTurns({ n }), systemCron({ every, unit }), …',
+				),
+			)
+		if (ctx.storyClock === false && cadenceClock(g.cadence) === 'story')
+			out.push(
+				err(
+					'cadence clock',
+					`${gat}: needs a story clock, and the session has none`,
+					'attach a lorebook with a calendar, or register on another cadence',
+				),
+			)
+		if (g.run !== undefined && !(CLAUSE_MODES as readonly unknown[]).includes(g.run))
+			out.push(
+				err(
+					'routine group',
+					`${gat}: run is 'sequential' or 'parallel'`,
+					'leave it out to run its routines one after another',
+				),
+			)
+		if (g.allowStacking !== undefined && typeof g.allowStacking !== 'boolean')
+			out.push(
+				err('routine group', `${gat}: allowStacking is true or false`, 'leave it out for the default (off)'),
+			)
+		if (g.caps !== undefined) out.push(...capsFindings(g.caps, gat, ctx))
+		if (g.when !== undefined) {
+			for (const f of conditionFindings(g.when, `${gat} when`))
+				out.push(
+					err(
+						'registration when',
+						f,
+						'build the condition with the typed builders — isTrue(…), eq(…), and(…)',
+					),
+				)
+			if (conditionPaths(g.when).some((x) => x.startsWith('event.')))
+				out.push(
+					warn(
+						'registration when',
+						`${gat}: a routine group's \`when\` has no event to read — 'event.…' is the payload of the event an event registration answers`,
+						'read a published value instead',
+					),
+				)
+		}
+		if (g.label !== undefined)
+			for (const f of i18nFindings(g.label, `${gat} label`))
+				out.push(err('registration label', f, "a string or a locale map with 'en'"))
+	}
+	for (const [g, n] of counts)
+		if (n > 1)
+			out.push(
+				err(
+					'routine group duplicate',
+					`${n} routine groups${layer} have the key '${g}' — one key names one routine group`,
+					'rename one: routineGroup(cadence, { key })',
+				),
+			)
+	const named = new Set<string>()
+	for (const [i, d] of decls.entries()) {
+		if (!d || typeof d !== 'object' || !d.trigger || typeof d.pipeline !== 'string') continue
+		if (d.group === undefined) continue
+		const at = `registration '${d.key ?? `#${i + 1}`}'${layer}`
+		const g = d.group
+		if (d.trigger.family !== 'routine') {
+			out.push(
+				err(
+					'routine group member',
+					`${at}: 'group' is a routine's — this registration is on ${d.trigger.family === 'event' ? 'an event' : 'an action'}`,
+					"drop 'group'",
+				),
+			)
+			continue
+		}
+		named.add(g)
+		if (!declared.has(g)) {
+			out.push(
+				err(
+					'routine group unknown',
+					`${at} is in routine group '${g}', which is not declared${layer}`,
+					`declare it — routineGroup(cadence, { key: '${g}' }) — or register the routine on a cadence of its own`,
+				),
+			)
+			continue
+		}
+		const owned = [
+			['when', 'a member runs whenever its routine group fires', 'when'],
+			['allowStacking', "the routine group's firing is what waits or stacks", 'allowStacking'],
+			['caps', 'one run limit counts the whole routine group', 'caps'],
+		] as const
+		for (const [k, why, field] of owned)
+			if (d[k] !== undefined)
+				out.push(
+					err(
+						'routine group member',
+						`${at}: '${k}' belongs to its routine group '${g}' — ${why}`,
+						`state it on the routine group: routineGroup(cadence, { key, ${field} })`,
+					),
+				)
+	}
+	for (const g of declared)
+		if (!named.has(g))
+			out.push(
+				warn(
+					'routine group empty',
+					`routine group '${g}'${layer} has no routine — it fires nothing`,
+					'register a routine on it — register(group, pipeline) — or leave it out',
 				),
 			)
 	return out
@@ -892,6 +1254,11 @@ export interface RegistrationChange {
 	readonly key: string
 	readonly values?: RegistrationValues
 	readonly mode?: RoutineMode
+	/**
+	 * Over the session's published values; for a registration on an event, also that event's
+	 * payload under the reserved name `event` (`event.asked` on Turn order asked). Absent for
+	 * actions and routines.
+	 */
 	readonly when?: ConditionDecl
 	readonly allowStacking?: boolean
 	readonly caps?: RoutineCaps
@@ -903,18 +1270,43 @@ export interface RegistrationChange {
 	readonly minAge?: number
 	readonly order?: number
 	readonly label?: I18n
+	/** A preset marks the option that runs by default. */
+	readonly default?: true
+	/** 🚧 Places the routine into a routine group (its key); the routine's key, trigger and state are unchanged. */
+	readonly group?: string
+}
+
+/**
+ * 🚧 A change to one routine group, named by its key: each stated field
+ * replaces the earlier layer's whole (`caps` included).
+ * @experimental
+ * @ruling RG1, RN1
+ */
+export interface RoutineGroupChange {
+	readonly key: string
+	readonly cadence?: CadenceRef
+	readonly label?: I18n
+	readonly when?: ConditionDecl
+	readonly allowStacking?: boolean
+	readonly caps?: RoutineCaps
+	readonly run?: ClauseMode
 }
 
 /**
  * A preset's changes on top of the genre's defaults (R2): registrations it
- * adds, the keys it drops, and the changes it makes to the rest.
+ * adds, the keys it drops, and the changes it makes to the rest — and the
+ * routine groups it declares or changes.
  * @experimental
- * @ruling R2, R3
+ * @ruling R2, R3, RG1
  */
 export interface PresetRegistrationChanges {
 	readonly register?: readonly RegistrationDecl[]
 	readonly drop?: readonly string[]
 	readonly change?: readonly RegistrationChange[]
+	/** 🚧 Routine groups this preset declares. */
+	readonly groups?: readonly RoutineGroupDecl[]
+	/** 🚧 Changes to the genre's routine groups. */
+	readonly changeGroups?: readonly RoutineGroupChange[]
 }
 
 /**
@@ -952,7 +1344,7 @@ export type EffectiveRegistration = RegistrationDecl & {
 	readonly changedBy?: readonly string[]
 }
 
-const CHANGE_KEYS = ['values', 'mode', 'when', 'allowStacking', 'caps', 'order', 'label', 'minAge'] as const
+const CHANGE_KEYS = ['values', 'mode', 'when', 'allowStacking', 'caps', 'order', 'label', 'minAge', 'default', 'group'] as const
 
 /** A copy of a registration that keeps what `register()` noted about it (a string reference, a range). */
 function carried<T extends object>(from: RegistrationDecl, to: T): T {
@@ -990,12 +1382,34 @@ function applyChange(
 	return carried(r, next) as unknown as EffectiveRegistration
 }
 
+/** A layer's `default` mark replaces the earlier layers' on the same event: the others lose theirs. */
+function yieldDefaults(byKey: Map<string, EffectiveRegistration>, marked: ReadonlySet<string>, by: string): void {
+	const events = new Set<string>()
+	for (const key of marked) {
+		const r = byKey.get(key)
+		if (r?.default && r.trigger.family === 'event') events.add(r.trigger.event)
+	}
+	if (!events.size) return
+	for (const [key, r] of [...byKey]) {
+		if (!r.default || marked.has(key) || r.trigger.family !== 'event' || !events.has(r.trigger.event)) continue
+		const { default: _default, ...rest } = r
+		byKey.set(key, carried(r, { ...rest, changedBy: [...(r.changedBy ?? []), by] }) as EffectiveRegistration)
+	}
+}
+
 /**
  * **Effective registrations** — the genre's defaults ⊕ a preset's changes ⊕
  * a session's rows (PLAN-layering D4). Pure; the host's resolver reuses it.
  * A dropped registration is gone; a routine switched Off stays, with
  * `mode: 'off'` (R8). Sorted by `order`, then key (R24). Within one layer the
- * first of two alike wins — the door warns about the second (R34).
+ * first of two alike wins — the door warns about the second (R34). A layer
+ * that marks a registration `default` on an event takes the mark from the
+ * others on that event: a later layer's default replaces the earlier layers'.
+ * A session's change row never carries the mark: the session's choice is its
+ * own column, read by the host. A routine in a routine group carries `group`
+ * (from its declaration, or a layer's change) and nothing else about it
+ * changes; its routine group's cadence, `when`, stacking and run limit are
+ * read from `effectiveRoutineGroups`.
  * @experimental
  * @ruling R2, R8, R22, R24, R34
  */
@@ -1008,18 +1422,23 @@ export function effectiveRegistrations(
 	for (const r of genreDefaults ?? [])
 		if (!byKey.has(r.key)) byKey.set(r.key, carried(r, { ...r, origin: 'genre' }))
 	if (presetChanges) {
+		const marked = new Set<string>()
 		for (const key of presetChanges.drop ?? []) byKey.delete(key)
 		for (const c of presetChanges.change ?? []) {
 			const r = byKey.get(c.key)
 			if (r) byKey.set(c.key, applyChange(r, c, 'preset'))
+			if (r && c.default === true) marked.add(c.key)
 		}
 		const added = new Set<string>()
 		for (const r of presetChanges.register ?? []) {
 			if (added.has(r.key)) continue
 			added.add(r.key)
 			byKey.set(r.key, carried(r, { ...r, origin: 'preset' }))
+			if (r.default === true) marked.add(r.key)
 		}
+		yieldDefaults(byKey, marked, 'preset')
 	}
+	const sessionMarked = new Set<string>()
 	for (const row of sessionRows ?? []) {
 		if (row.dropped) {
 			byKey.delete(row.key)
@@ -1030,14 +1449,75 @@ export function effectiveRegistrations(
 				row.registration.key,
 				carried(row.registration, { ...row.registration, origin: row.origin ?? 'session' }),
 			)
+			if (row.registration.default === true) sessionMarked.add(row.registration.key)
 			continue
 		}
 		const r = byKey.get(row.key)
-		if (r) byKey.set(row.key, applyChange(r, row, 'session'))
+		if (!r) continue
+		// The session's choice lives on the session (`sessions.turn_order_option`), never in a mark.
+		const { default: _default, ...change } = row as SessionRegistrationRow & { readonly default?: unknown }
+		byKey.set(row.key, applyChange(r, change, 'session'))
 	}
+	yieldDefaults(byKey, sessionMarked, 'session')
 	return [...byKey.values()].sort(
 		(a, b) => (a.order ?? 0) - (b.order ?? 0) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0),
 	)
+}
+
+const GROUP_CHANGE_KEYS = ['cadence', 'label', 'when', 'allowStacking', 'caps', 'run'] as const
+
+type EffectiveRoutineGroup = RoutineGroupDecl & {
+	readonly origin: 'genre' | 'preset' | (string & {})
+	readonly changedBy?: readonly string[]
+}
+
+function applyGroupChange(g: EffectiveRoutineGroup, change: RoutineGroupChange, by: string): EffectiveRoutineGroup {
+	const next: Record<string, unknown> = { ...g }
+	for (const k of GROUP_CHANGE_KEYS) if (change[k] !== undefined) next[k] = change[k]
+	next.changedBy = [...(g.changedBy ?? []), by]
+	return next as unknown as EffectiveRoutineGroup
+}
+
+/**
+ * 🚧 **Effective routine groups** — the genre's routine groups ⊕ a preset's
+ * changes ⊕ a session's changes, layered as `effectiveRegistrations` is: the
+ * genre's by key (the first of two alike in a layer wins); the preset's
+ * `changeGroups` on the ones present (an unknown key is ignored); the preset's
+ * `groups` set by key (replacing a genre's of that key, origin `preset`); the
+ * session's changes on the ones present. Sorted by key. Pure; refuses nothing
+ * (`routineGroupFindings` judges).
+ * @experimental
+ * @ruling RG1, RG2
+ */
+export function effectiveRoutineGroups(
+	genreGroups: readonly RoutineGroupDecl[] | undefined,
+	presetChanges?: PresetRegistrationChanges | null,
+	sessionChanges?: readonly RoutineGroupChange[] | null,
+): Array<
+	RoutineGroupDecl & {
+		readonly origin: 'genre' | 'preset' | (string & {})
+		readonly changedBy?: readonly string[]
+	}
+> {
+	const byKey = new Map<string, EffectiveRoutineGroup>()
+	for (const g of genreGroups ?? []) if (!byKey.has(g.key)) byKey.set(g.key, { ...g, origin: 'genre' })
+	if (presetChanges) {
+		for (const c of presetChanges.changeGroups ?? []) {
+			const g = byKey.get(c.key)
+			if (g) byKey.set(c.key, applyGroupChange(g, c, 'preset'))
+		}
+		const added = new Set<string>()
+		for (const g of presetChanges.groups ?? []) {
+			if (added.has(g.key)) continue
+			added.add(g.key)
+			byKey.set(g.key, { ...g, origin: 'preset' })
+		}
+	}
+	for (const c of sessionChanges ?? []) {
+		const g = byKey.get(c.key)
+		if (g) byKey.set(c.key, applyGroupChange(g, c, 'session'))
+	}
+	return [...byKey.values()].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
 }
 
 /** Do two triggers name the same thing (event, action, or cadence id)? @experimental */

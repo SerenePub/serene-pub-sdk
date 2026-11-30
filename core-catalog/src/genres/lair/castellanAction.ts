@@ -6,6 +6,8 @@
 import { compile, slot, spec, sessionEvents } from '@serene-pub/sdk'
 import * as C from '@serene-pub/contracts'
 import { LAIR_CASTELLAN_KEY, POST_HISTORY_TOKEN_TRIGGER, lairGenre } from '../../registry/genres.js'
+import { applyWiring, jsonPart, wiring } from '../../shared/calls.js'
+import { LAIR_SHOW_OUTCOMES_KEY } from './names.js'
 
 /* ── The Castellan's two turns ──────────────────────────────────────────── */
 
@@ -34,8 +36,10 @@ export const castellanAction = (
 		/** The collect modal's question (R3): what the master may say the thing is. */
 		ask: string
 	},
-) =>
-	compile(
+) => {
+	const w = wiring()
+	return compile(
+		jsonPart(
 		spec(id, {
 			version,
 			taxonomy: { role: 'action'},
@@ -56,7 +60,13 @@ export const castellanAction = (
 				],
 			},
 		})
-			.inlet('input', C.userMessage.v1(), { suits: [] })
+			.inlet('input', C.userMessage.v1(), { suits: [] }),
+			w,
+			'showOutcomes',
+			($) => $.input.fields,
+			LAIR_SHOW_OUTCOMES_KEY,
+			'Show outcomes',
+		)
 			/**
 			 * The row, opened before anything is read — the Castellan's, by
 			 * name (R8, owner F2 2026-09-28: Trap and Reveal are the
@@ -91,6 +101,7 @@ export const castellanAction = (
 								scope: $.input.sessionScope,
 								// Sized by the window (history window, 2026-10-03).
 								budget: $.contextBudget.available,
+								outcomeNumbers: $.showOutcomes.main,
 								params: slot.params(),
 							}),
 						),
@@ -229,7 +240,8 @@ export const castellanAction = (
 			 * once there is enough of it to drift from.
 			 */
 			.defaults((p) =>
-				p.params('prompt', { postHistoryTokenTrigger: POST_HISTORY_TOKEN_TRIGGER }),
+				applyWiring(p.params('prompt', { postHistoryTokenTrigger: POST_HISTORY_TOKEN_TRIGGER }), w),
 			)
 			.build(),
 	)
+}

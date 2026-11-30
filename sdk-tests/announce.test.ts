@@ -15,6 +15,8 @@ import {
 	use,
 	genre,
 	genreIdOf,
+	declarationFindings,
+	genreWarnings,
 	sessionEvents,
 	spec,
 	compile,
@@ -429,5 +431,81 @@ describe('a preset includes actions by identity (W-A)', () => {
 			'core:event/session-created@1',
 			'core:spec/story-narrate',
 		])
+	})
+})
+
+describe('a genre exposing a template (G7)', () => {
+	test('declarationFindings warns once and refuses nothing', () => {
+		const g = genre('demo:genre/tpl', {
+			name: { en: 'Tpl' },
+			family: 'chat',
+			events: {
+				[sessionEvents.messageRespond]: { required: true },
+				[sessionEvents.sessionAction]: { open: true },
+			},
+			shape: { fields: { template: { type: 'text', reach: 'owner' } } },
+		} as never)
+		const create = createSpec(g)
+		const respond = storyRespondSpec(g)
+		const presets = announce({ ns: 'demo', author: 'demo', title: 'Demo pack' })
+			.genres({ g })
+			.pipelines(create, respond)
+			.presets({ slug: 'plain', genre: g, label: 'Plain', bindings: [create, respond] })
+			.build().document.presets
+		const { errors, warnings } = declarationFindings({ ns: 'demo', genres: [g], pipelines: [create, respond], presets })
+		assert.deepEqual(errors, [])
+		const exposed = genreWarnings(g).filter((w) => w.includes('exposes a context or variable template'))
+		assert.deepEqual(warnings.filter((w) => w.includes('exposes a context or variable template')), exposed)
+		assert.equal(exposed.length, 1)
+	})
+})
+
+describe('a prompt filed under a pipeline (PR3)', () => {
+	const identity = { ns: 'demo', author: 'demo', title: 'Demo pack' }
+	const prompt = (forPipeline: unknown) => ({
+		nodeType: 'core:task/summarize',
+		slot: 'prompts',
+		slug: 'terse',
+		label: { en: 'Terse' },
+		fields: { system: 'Be brief.' },
+		forPipeline: forPipeline as string,
+	})
+	const g = storyGenre()
+	const create = createSpec(g)
+	const respond = storyRespondSpec(g)
+	const casual = { slug: 'casual', genre: g, label: 'Casual', bindings: [create, respond] }
+
+	test('an own-namespace pipeline the package does not declare refuses', () => {
+		assert.throws(
+			() => announce(identity).genres({ g }).pipelines(create, respond).presets(casual).prompts(prompt('demo:spec/missing')).build(),
+			(e: unknown) =>
+				e instanceof AnnouncementError &&
+				e.message.includes("prompt 'terse' is filed under 'demo:spec/missing', which this package does not declare"),
+		)
+	})
+
+	test('an own declared pipeline builds and rides the document', () => {
+		const { document } = announce(identity)
+			.genres({ g })
+			.pipelines(create, respond).presets(casual)
+			.prompts(prompt('demo:spec/create-chat'))
+			.build()
+		assert.equal(document.prompts[0]!.forPipeline, 'demo:spec/create-chat')
+	})
+
+	test("another package's pipeline is accepted and is not a requirement", () => {
+		const prompts = [prompt('other.pkg:spec/x')]
+		const { document } = announce(identity).genres({ g }).pipelines(create, respond).presets(casual).prompts(...prompts).build()
+		assert.ok(!document.requires.includes('other.pkg:spec/x'))
+		assert.equal(document.prompts[0]!.forPipeline, 'other.pkg:spec/x')
+	})
+
+	test('a non-string or version-pinned id refuses', () => {
+		for (const bad of [42, 'demo:spec/create-chat@2', 'no-owner'])
+			assert.throws(
+				() => announce(identity).genres({ g }).pipelines(create, respond).presets(casual).prompts(prompt(bad)).build(),
+				(e: unknown) => e instanceof AnnouncementError && e.message.includes("prompt 'terse'.forPipeline is a pipeline id"),
+				String(bad),
+			)
 	})
 })

@@ -58,6 +58,7 @@
 import { compile, handlebars, slot, spec, sessionEvents, type GenreDecl, coreEvents } from '@serene-pub/sdk'
 import { CORE_LOADOUT } from '../loadouts.js'
 import * as C from '@serene-pub/contracts'
+import { applyWiring, jsonPart, wiring } from '../shared/calls.js'
 
 /** @internal */
 export const ANSWER_FORM_VERSION = '1.0.0'
@@ -120,6 +121,12 @@ export interface AnswerFormOptions {
 	 * core's `answer-form-default` row for core's genres.
 	 */
 	prompt?: { templateId: string }
+	/**
+	 * 🚧 The key of the genre's field that carries Show outcomes: the history
+	 * read wires it as `session-history@1`'s `outcomeNumbers`. Absent, the
+	 * read wires nothing.
+	 */
+	outcomeNumbersFrom?: string
 }
 
 /**
@@ -127,19 +134,27 @@ export interface AnswerFormOptions {
  * answer pipeline from the same graph rather than restating it.
  * @experimental
  */
-export const answerFormSpec = (id: string, genre: GenreDecl, options: AnswerFormOptions = {}) =>
-	compile(
-		spec(id, {
-			version: ANSWER_FORM_VERSION,
-			taxonomy: { role: 'action'},
-		})
-			.inlet('input', C.formAddressed.v1(), { suits: [coreEvents.formAddressed] })
+export const answerFormSpec = (id: string, genre: GenreDecl, options: AnswerFormOptions = {}) => {
+	const w = wiring()
+	const opened = spec(id, {
+		version: ANSWER_FORM_VERSION,
+		taxonomy: { role: 'action' },
+	}).inlet('input', C.formAddressed.v1(), { suits: [coreEvents.formAddressed] })
+	const showing = (b: typeof opened, key: string) =>
+		jsonPart(b, w, 'showOutcomes', ($) => $.input.fields, key, 'Show outcomes')
+	/** With no `outcomeNumbersFrom` the step is never added, and nothing reads it. */
+	const head = (
+		options.outcomeNumbersFrom ? showing(opened, options.outcomeNumbersFrom) : opened
+	) as unknown as ReturnType<typeof showing>
+	return compile(
+		head
 			.gather('gather', { mode: 'parallel' }, (b) =>
 				b
 					.chain('history', (c) =>
 						c.query('read', ($) =>
 							C.sessionHistory.v1({
 								scope: $.input.sessionScope,
+								...(options.outcomeNumbersFrom ? { outcomeNumbers: $.showOutcomes.main } : {}),
 								params: slot.params(),
 							}),
 						),
@@ -250,7 +265,8 @@ export const answerFormSpec = (id: string, genre: GenreDecl, options: AnswerForm
 					})
 					// Form answers run on the Reply loadout (I12).
 					.loadout('generate', slot.loadout(CORE_LOADOUT.reply))
-				return options.prompt ? templated.prompts('context', options.prompt) : templated
+				return applyWiring(options.prompt ? templated.prompts('context', options.prompt) : templated, w)
 			})
 			.build(),
 	)
+}

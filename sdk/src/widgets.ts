@@ -1539,10 +1539,14 @@ export interface MenuResult {
  */
 export type FileSaveAnswer = string | { bytes: string; name?: string; mime?: string }
 
-/** 🚧 (M3b) The longest `persona.name` a `create-session` request may carry, in characters after trimming; the host refuses longer in words. */
+/** 🚧 (M3b) The longest `persona.name` a `create-session` request may carry, in characters after trimming; the host refuses longer in words.
+ * @experimental
+ */
 export const CREATE_SESSION_PERSONA_NAME_MAX = 80
 
-/** 🚧 (M3b) The longest `persona.description` a `create-session` request may carry, in characters after trimming; the host refuses longer in words. */
+/** 🚧 (M3b) The longest `persona.description` a `create-session` request may carry, in characters after trimming; the host refuses longer in words.
+ * @experimental
+ */
 export const CREATE_SESSION_PERSONA_DESCRIPTION_MAX = 2000
 
 /**
@@ -1757,6 +1761,12 @@ export interface WidgetRequests {
 	draft: { params: { content: string }; result: void }
 	/** 🚧 Core's composer: write as another of the viewer's personas. */
 	'switch-persona': { params: { personaId: number }; result: void }
+	/**
+	 * 🚧 Core's composer: write as another of the viewer's seats, by its
+	 * participant reference (`ConversationComposerV1.seats[].seatRef`). The
+	 * page judges it: a seat not among the viewer's own in play is refused.
+	 */
+	'write-as': { params: { seatRef: string }; result: void }
 	/** 🚧 Core's composer: the host's "add your persona" flow, for a guest with none. */
 	'add-persona': { params: Record<string, never>; result: void }
 	/**
@@ -1871,7 +1881,7 @@ export interface WidgetRequests {
 			 * 🚧 One line the table hears when this write lands (2026-10-18,
 			 * the 100-turn walk #35: _Give to…_ moved a potion in silence) —
 			 * "Wren gives Potion of healing to Rook." In a session whose genre
-			 * keeps a **table channel** (`TABLE_CHANNEL`), the host writes it
+			 * keeps a **table channel** (a channel declared `table: true`; `tableChannelOf`), the host writes it
 			 * there, under the story's newest line, voiceless; elsewhere it is
 			 * not written. Plain words, at most 200 characters.
 			 * @experimental
@@ -2500,6 +2510,8 @@ export interface StoryClockV1 {
 	linePresentLabel: string
 	/** The session's own clock stands before its line's present: it reads an earlier moment. */
 	behind: boolean
+	/** 🚧 The book's calendar month names, in order; absent when the book has no calendar. */
+	months?: string[]
 }
 
 /**
@@ -2730,9 +2742,10 @@ export interface SessionEntryV1 {
 
 /**
  * 🚧 One line of **While you were away** (PLAN-layering A7, R23): a
- * routine's run, or a firing of it that did not run, as the host's routine
- * log keeps it. `wrote` is what the run left (its artifacts); `reason` says
- * why one was skipped, paused, failed or stopped, in a sentence.
+ * routine's run, a firing of it that did not run, or a note the pub wrote
+ * into the routine log, as the host's routine log keeps it. `wrote` is what
+ * the run left (its artifacts); `reason` says why one was skipped, paused,
+ * failed or stopped, or is a note's words, in a sentence.
  * @experimental
  */
 export interface RoutineLogEntryV1 {
@@ -2743,7 +2756,13 @@ export interface RoutineLogEntryV1 {
 	pipeline: string
 	/** What the routine is called — its pipeline's name. */
 	name: string
-	kind: 'ran' | 'skipped' | 'paused' | 'failed' | 'stopped'
+	/**
+	 * What the line is. `remarked` is a line that is not a run and not a
+	 * refusal: a note the pub wrote into the routine log, its words in
+	 * `reason`. A widget that does not know a kind shows the line's text
+	 * (`reason`).
+	 */
+	kind: 'ran' | 'skipped' | 'paused' | 'failed' | 'stopped' | 'remarked'
 	reason?: string
 	/** Epoch ms. */
 	startedAt: number
@@ -2790,6 +2809,12 @@ export interface SessionRunV1 {
 	/** Where it stopped, when it did not finish. */
 	haltNodeKey: string | null
 	haltReason: string | null
+	/**
+	 * 🚧 Set when the row is a routine-log line that is not a run: a routine
+	 * firing that was skipped or paused, or a note the pub wrote (RGN9). Its
+	 * words are `haltReason`, already a sentence. Absent on a run.
+	 */
+	routineKind?: Extract<RoutineLogEntryV1['kind'], 'skipped' | 'paused' | 'remarked'>
 	isPreview: boolean
 	/** The run that started this one, and how deep below the first it stands (0 = a run nothing else started). */
 	parentRunId: string | null
@@ -2903,6 +2928,7 @@ export const WIDGET_REQUEST_ASKERS: { readonly [K in WidgetRequestKind]: WidgetR
 	// 🚧 The gentler send: prefill the composer, on a channel the widget may write.
 	draft: Object.freeze({ scope: 'channel' as const, write: true as const }),
 	'switch-persona': 'core',
+	'write-as': 'core',
 	'add-persona': 'core',
 	// 🚧 A guest's seat, opened by name (Lair rewrite D5) — core's composer only.
 	'take-seat': 'core',
@@ -3040,6 +3066,7 @@ export const WIDGET_REQUEST_APIS = Object.freeze({
 	'remove-attachment': 'session',
 	draft: 'session',
 	'switch-persona': 'session',
+	'write-as': 'session',
 	'add-persona': 'session',
 	'take-seat': 'session',
 	'fire-turn': 'session',

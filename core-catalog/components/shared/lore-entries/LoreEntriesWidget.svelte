@@ -222,42 +222,45 @@
 				<sp-icon name="refresh-cw" size="14"></sp-icon>
 			</button>
 		</div>
-		<div data-widget-part="lore-entries.filter-bar toolbar">
-			<div data-widget-part="lore-entries.filters" role="radiogroup" aria-label={t("Show")}>
-				{#each LORE_ENTRIES_FILTERS as f (f.value)}
-					<!-- Chosen is the radio's own `:checked`: the sheet reads it, no state attribute. -->
-					<label data-widget-part="lore-entries.filter chip">
-						<input
-							type="radio"
-							data-widget-part="lore-entries.filter-input"
-							name={filterGroup}
-							value={f.value}
-							checked={filter === f.value}
-							onchange={() => setFilter(f.value)}
-						/>
-						{t(f.label)}
-					</label>
-				{/each}
-			</div>
-			<span data-widget-part="lore-entries.sort">
-				<!-- The combobox's own label is the one visible "Sort" (the host draws it). -->
-				<sp-combobox
-					data-widget-part="lore-entries.sort-field"
-					label={t("Sort")}
-					value={effectiveSort}
-					onchange={(e: CustomEvent<{ value: string }>) => {
-						const next = LORE_ENTRIES_SORTS.find((s) => s.value === e.detail.value)
-						if (!next) return
-						sort = next.value
-						offset = 0
-					}}
-				>
-					{#each LORE_ENTRIES_SORTS as o (o.value)}
-						<sp-option value={o.value}>{t(o.label)}</sp-option>
+		<!-- A widget with nothing to show draws nothing (STYLE-GUIDE §6.7): no filters or Sort over an empty book. -->
+		{#if answer && (answer.total > 0 || searched || filter !== "all")}
+			<div data-widget-part="lore-entries.filter-bar toolbar">
+				<div data-widget-part="lore-entries.filters" role="radiogroup" aria-label={t("Show")}>
+					{#each LORE_ENTRIES_FILTERS as f (f.value)}
+						<!-- Chosen is the radio's own `:checked`: the sheet reads it, no state attribute. -->
+						<label data-widget-part="lore-entries.filter chip">
+							<input
+								type="radio"
+								data-widget-part="lore-entries.filter-input"
+								name={filterGroup}
+								value={f.value}
+								checked={filter === f.value}
+								onchange={() => setFilter(f.value)}
+							/>
+							{t(f.label)}
+						</label>
 					{/each}
-				</sp-combobox>
-			</span>
-		</div>
+				</div>
+				<span data-widget-part="lore-entries.sort">
+					<!-- The combobox's own label is the one visible "Sort" (the host draws it). -->
+					<sp-combobox
+						data-widget-part="lore-entries.sort-field"
+						label={t("Sort")}
+						value={effectiveSort}
+						onchange={(e: CustomEvent<{ value: string }>) => {
+							const next = LORE_ENTRIES_SORTS.find((s) => s.value === e.detail.value)
+							if (!next) return
+							sort = next.value
+							offset = 0
+						}}
+					>
+						{#each LORE_ENTRIES_SORTS as o (o.value)}
+							<sp-option value={o.value}>{t(o.label)}</sp-option>
+						{/each}
+					</sp-combobox>
+				</span>
+			</div>
+		{/if}
 
 		{#if readError}
 			<p data-widget-part="lore-entries.alert" role="alert">{readError}</p>

@@ -183,10 +183,17 @@ describe('core:spec/speak-message', () => {
 		assert.ok(CORE_SPECS.some((s) => s.slug === SPEAK_MESSAGE_SPEC_ID))
 		assert.deepEqual(validate(doc).filter((f) => f.severity === 'error'), [])
 	})
-	test('two actions: read-aloud and say-it-as, on a message', () => {
-		assert.deepEqual(actions.map((a) => a.key), ['read-aloud', 'say-it-as'])
-		assert.deepEqual(SPEAK_MESSAGE_ACTION_KEYS, { readAloud: 'read-aloud', sayItAs: 'say-it-as' })
-		for (const a of actions) assert.deepEqual(a.venue, [{ kind: 'message' }])
+	test('three actions: read-aloud and say-it-as on a message, read-aloud-on-settle for nobody to press', () => {
+		assert.deepEqual(actions.map((a) => a.key), ['read-aloud', 'say-it-as', 'read-aloud-on-settle'])
+		assert.deepEqual(SPEAK_MESSAGE_ACTION_KEYS, {
+			readAloud: 'read-aloud',
+			sayItAs: 'say-it-as',
+			readAloudOnSettle: 'read-aloud-on-settle',
+		})
+		for (const a of actions.slice(0, 2)) assert.deepEqual(a.venue, [{ kind: 'message' }])
+		const settle = actions[2]
+		assert.deepEqual(settle.venue, [{ kind: 'form' }])
+		assert.deepEqual(settle.audience, { see: [], act: [] })
 	})
 	test('say-it-as collects required text, labelled "How should it sound?"; read-aloud collects nothing', () => {
 		const [read, say] = actions
@@ -211,15 +218,16 @@ describe('core:spec/speak-message', () => {
 			'core:outlet/attach-audio',
 		])
 	})
-	test('every core genre registers both actions of it', () => {
+	test('every core genre registers both verbs of it; the genres with the Read aloud setting also its automatic registration', () => {
 		const genres = coreGenres()
 		assert.equal(genres.length, 5)
 		for (const g of genres) {
 			const regs = genreDefaultsOf(g)!.registrations.filter((r) => r.pipeline === SPEAK_MESSAGE_SPEC_ID)
-			assert.equal(regs.length, 2, g.id)
+			const expected = ['core:genre/story', 'core:genre/guide', 'core:genre/lair'].includes(g.id) ? 3 : 2
+			assert.equal(regs.length, expected, g.id)
 			assert.deepEqual(
 				regs.map((r) => JSON.stringify(r.trigger)).sort().length,
-				2,
+				expected,
 				`${g.id}: two distinct triggers`,
 			)
 		}

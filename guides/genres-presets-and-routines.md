@@ -176,7 +176,7 @@ lane, the turn's number in it, the round and how many turns each speaker has tak
 (`turnsBy`); `round-ended` says the round and who spoke in it. Core's turn and round cadences count
 the story's lane (`main`); a turn on another lane reaches a routine through `onEvent` with a
 `where` on its `lane`. A condition, a cadence script and a ruleset script read the story lane's
-count as `session.turn`, `session.round` and `session.lastSpeaker` (`sessionOf(genre).turn`, …).
+count as `session.turn`, `session.round` and `session.lastSpeaker` (`sessionOf(genre).turn`, …). Each story channel (`lore: 'story'`) keeps its own round: `session.round` stays `main`'s and `session.rounds.<channel>` (`sessionOf(genre).rounds('<channel>')`) reads another story channel's round by name — absent for a channel that is not one.
 
 A routine registered on `afterEachTurn()` or `afterEachRound()` offers the session's owner the
 other of the two as **When it runs**: Story's reckoning runs after each round unless the owner
@@ -233,26 +233,6 @@ import { characterReachesOutSpec } from '@serene-pub/core-catalog'
 register(afterEachDay(), characterReachesOutSpec({ speaker: 'character:7', brief: 'Write the player a short note about your day.' }))
 ```
 
-### A pass over the seats that changed
-
-A genre that declares `shape.turnSeatChanges: true` gets, on every `turn-ended` and on a routine's `cause`, the seats that were added, removed or changed since the previous turn of that lane (`TurnSeatChange`: `ref`, `seatKind`, `castMemberId`, `change`). Off unless the genre opts in; with it on, the list is empty when nothing changed. A plugin never parses `ref`: it passes it on.
-
-<!-- prelude:
-import { afterEachTurn, genre, register, type RoutineCause, type SpecDocument } from '@serene-pub/sdk'
-declare const welcomeNewcomers: SpecDocument
-declare const cause: RoutineCause
--->
-```ts
-// In the genre: opt in.
-genre('my.pack:genre/tavern', { name: 'Tavern', family: 'tavern', shape: { turnSeatChanges: true } })
-
-// In its defaults: one firing per turn, none skipped (a skipped firing would lose that turn's list).
-register(afterEachTurn(), welcomeNewcomers, { allowStacking: true })
-
-// In a script: read the list typed.
-const joined = (cause.turnSeatChanges ?? []).filter((s) => s.change === 'added').map((s) => s.ref)
-```
-
 ### Allow stacking
 
 **Off by default.** With it off, a firing that finds the same routine already **waiting** is
@@ -273,6 +253,34 @@ const ledger = register(onEvent(statChanged), keepTheLedger, { allowStacking: tr
 ```
 
 Here `statChanged` is an event your package declares and records (see [Events](events.md)).
+
+### Routine groups
+
+Routines that should fire together (scene boundaries and scene summaries, say) share one cadence,
+one `when`, one stacking switch and one run limit when you put them in a **routine group**.
+`routineGroup(cadence, { key })` declares one; `register(group, pipeline)` puts a routine in it:
+
+<!-- prelude:
+import { everyNRounds, genre, register, routineGroup, withGenreDefaults, type SpecDocument } from '@serene-pub/sdk'
+declare const scenesSpec: SpecDocument
+declare const sceneSummariesSpec: SpecDocument
+const myGenre = genre('my.pack:genre/diary', { name: 'Diary', family: 'diary', events: {} })
+-->
+```ts
+const scenes = routineGroup(everyNRounds({ n: 2 }), { key: 'scenes', run: 'sequential' })
+
+withGenreDefaults(myGenre, {
+	registrations: [register(scenes, scenesSpec), register(scenes, sceneSummariesSpec)],
+	groups: [scenes],
+})
+```
+
+A preset places another routine into it with `change: [{ of, group: scenes }]`. A routine placed
+into a routine group fires on the routine group's cadence, whatever cadence it was registered on.
+State `when`, `allowStacking` and `caps` on the routine group, never on its members;
+`routineGroupFindings` refuses them there. *Run its routines* is `sequential` (one after another, the default) or
+`parallel` (side by side): a `parallel` routine group runs its routines at once, and their writes
+still land in order.
 
 ### Test a cadence before you ship it
 
@@ -350,6 +358,29 @@ with its `trigger` (🚧 optional in-port; absent means `judged`), and the sessi
 begins the scene, Suggested asks, Manual does nothing. Core places nothing by itself, and a preset drops the
 registration like any routine (Story's Minimal does). A person's *Start scene here* and *End scene here* stay
 immediate.
+
+🚧 Registering the scenes routine or the scene summaries routine is also what gives a genre **Scene keeping**'s
+per-line cast refresh: the open scene's cast follows who speaks (`shape.scenes.castRefresh`). The host looks for
+either routine in any layer, whatever its mode, so a preset that drops both (Story's Minimal) keeps it; a genre that
+registers neither gets none. An *End scene here* pressed at the newest line takes the next line in any genre that
+writes scenes.
+
+### Read aloud by itself 🚧
+
+The speech pipeline `core:spec/speak-message` contributes three actions: the message verbs **Read aloud** and
+**Say it as…**, and `read-aloud-on-settle`, which nobody presses (the `form` venue, an audience of nobody). A genre
+that declares the *Read aloud* setting and wants each settled reply spoken by itself registers that third one; the
+host starts the speech run only for a session whose registrations hold it and the **Read aloud** verb. A preset
+drops it like any registration, and the message verbs keep working.
+
+<!-- prelude:
+import { register, type ActionHandle, type SpecDocument } from '@serene-pub/sdk'
+declare const speakMessageSpec: () => SpecDocument & { actions: Record<string, ActionHandle> }
+-->
+```ts
+const speak = speakMessageSpec()
+register(speak.actions['read-aloud-on-settle']!, speak)
+```
 
 ### Scenes: a routine that summarizes them
 
@@ -504,7 +535,7 @@ It misses a character addressed by a nickname or a title, and it never reads sce
 🚧 On a character's own turn, the reads keep to the scenes the character was in: `core:query/earlier-scenes@1`, `core:query/history-entries@1`, and every read that carries `knownToSpeaker` (the two other lore lanes, `lorebook-triggers@1`, `lorebook-entries@1`, `entries-named@1`, `vector-search@1`, `entity-search@1`, `entity-link@1`, `relationship-search@1`). Nothing is placed and nothing is wired: each carries a boolean param, `speakerInCast`, that defaults to `true` (label *Only scenes the speaker was in*). `session-history@1` does not carry it, so the transcript in the window is not filtered. The judging is done in the host's lore read for the read that asked, so a pipeline that wants the whole run to read everything sets it off on every one of them (the app's settings switch does that in one go); core tools carry no params and follow the default, on. A turn no single character speaks, such as the narrator's, reads everything.
 
 - **Earlier scenes** returns only the scenes whose cast lists the speaker. An open scene is kept, and so are a scene whose cast was never worked out (no stored cast at all) and one whose worked-out cast lists nobody.
-- **History entries**, for a compiled day: if the speaker is in the cast of every scene of this session compiled into it, the day shows its own text. If it misses any, the day shows the summaries of the scenes whose cast lists it, in story order, under the day's date, at most twice the day's own text in length (when the summaries are longer the day keeps them from its start, in story order, and drops from the end; the first scene's summary is always kept whole). A day it was in none of, or whose kept scenes have no summary, is left out of the read itself. The judgement is made once, in the host's lore read, so it holds however the day is found: keywords, search by meaning, entity search, the triggers read, keyword chains, a link's far end, the core tools. A day with none of this session's scenes (written by hand, or by another session) is untouched.
+- **History entries**, for a compiled day: if the speaker is in the cast of every scene of this session compiled into it, the day shows its own text. If it misses any, the day shows the summaries of the scenes whose cast lists it, in story order, under the day's date, every one of them kept, with no length cap of its own (a replaced day larger than its share of the history part of the prompt is dropped whole by the ranker, never shortened). A day it was in none of, or whose kept scenes have no summary, is left out of the read itself. The judgement is made once, in the host's lore read, so it holds however the day is found: keywords, search by meaning, entity search, the triggers read, keyword chains, a link's far end, the core tools. A day with none of this session's scenes (written by hand, or by another session) is untouched.
 
 Who a scene lists is the scene compiler's answer, stored once as the scene's cast. The reads only ask the stored cast, so a genre or plugin that compiles a cast differently changes what the reads see without touching them. Today the stored cast lists the senders, the roster (seated characters not benched, every player seat) and the names in lines.
 
@@ -516,6 +547,8 @@ To read everything in a custom pipeline, state the value in the pipeline's decla
 ```
 
 The key belongs in `params`, never at the top level of the node.
+
+🚧 ★ A second boolean param, `speakerMemory` (label *Read as the speaker remembers*), sits right after `speakerInCast` on every read that carries it, and defaults to `true` the same way. On a character's own turn, a character whose cast version has a Memory reads as of it: lore as of its *Remembers as of* line and date, and earlier scenes without those before its *Nothing before*; the two relationship reads carry it too. Off, the speaker reads as the session does. A lorebook with its Timeline off, and a turn no single character speaks, are not affected. Switch it off as above: `d.params('earlier', { speakerInCast: false, speakerMemory: false })`.
 
 ## What a character does not know
 
@@ -792,21 +825,91 @@ change once the session exists is `fixedAtStart: true`: it is asked on the start
 owner may set it, taken from the layers otherwise, and read-only afterwards. See
 [Where values come from](where-values-come-from.md) for the whole cascade.
 
-How far a session's owner and its players may change **sheets and items by hand** is read the
-same way: a genre opts in by placing a shared field under the key core reads in its
-`shape.fields` (with its own default), or pins the value silently in its `settings`.
-`OWNER_SHEET_LATITUDE_FIELD` (`ownerSheetLatitude`) and `PLAYER_SHEET_LATITUDE_FIELD`
-(`playerSheetLatitude`) take `as-ruled · no-edits · all-own · all-any`;
-`OWNER_ITEM_MOVES_FIELD` (`ownerItemMoves`) and `PLAYER_ITEM_MOVES_FIELD` (`playerItemMoves`),
+### The rules core enforces from your fields: `provisos` 🚧
+
+Core enforces a few play rules from a genre's own fields: whether every turn is kept, how far each
+role changes **sheets and items by hand**, and which tools a session may use. A genre declares the
+field (under any key, with its own default) in `shape.fields`, or pins a value silently in its
+`settings`, and **names that key** in `shape.provisos`:
+
+```ts nocheck an excerpt of one genre() declaration's props
+settings: { ownerSheetLatitude: 'all-any' },
+shape: {
+	fields: {
+		hardcore: KEEP_EVERY_TURN_FIELD,
+		strict: { ...PLAYER_SHEET_LATITUDE_FIELD, default: 'no-edits' },
+		carry: PLAYER_ITEM_MOVES_FIELD,
+		kit: { type: 'string[]', label: { en: 'Tools' }, of: ['web', 'image'], default: [] },
+	},
+	provisos: {
+		turnKeeping: 'hardcore', // a boolean: on = nobody deletes the latest turn
+		sheetLatitude: { owner: 'ownerSheetLatitude', player: 'strict' }, // a field, or a pinned setting
+		itemMoveLatitude: { player: 'carry' }, // an enum over the item-move levels
+		toolKinds: 'kit', // a string[] of tool kinds
+	},
+},
+```
+
+`genre()` refuses a proviso it does not know, a side other than `owner` or `player`, a key that is
+neither a field nor a setting of the genre, a field of the wrong kind, an enum that offers a value
+outside the levels, and a pinned value of the wrong kind. A rule the genre names no field for does
+not apply: no turn is kept, both roles play `as-ruled`, item moves follow sheet editing, no tools.
+Read one back with `provisoFieldOf(genre, proviso, side?)`.
+
+The shared fields: `OWNER_SHEET_LATITUDE_FIELD` and `PLAYER_SHEET_LATITUDE_FIELD` take
+`as-ruled · no-edits · all-own · all-any`; `OWNER_ITEM_MOVES_FIELD` and `PLAYER_ITEM_MOVES_FIELD`,
 a permission of their own for giving, dropping and picking up, take
 `follow-sheet · no-moves · own-items · any-items`, so a strict table can let players hand items
 over while their sheets stay locked. At `as-ruled` each attribute's `changedBy` decides; the other
 levels set it aside, but never pass a stat locked for everyone or a value its earshot keeps from
-the person. A genre that says nothing plays `as-ruled` for both roles, and a watcher never
-changes anything. `KEEP_EVERY_TURN_FIELD` (`keepEveryTurn`, labelled Honour mode) keeps every
-turn: nobody deletes the latest turn. These limit a person's hand only, never a pipeline or a
-run; the host judges each hand edit with `sheetLatitudeAllows`. `HONOR_MODE_FIELD` (`honorMode`)
+the person. A watcher never changes anything. `KEEP_EVERY_TURN_FIELD` (_Keep every turn_) keeps
+every turn: nobody deletes the latest turn. These limit a person's hand only, never a pipeline or
+a run; the host judges each hand edit with `sheetLatitudeAllows`. `HONOR_MODE_FIELD` (`honorMode`)
 is deprecated in their favour.
+
+⏳ A genre with no `provisos` at all is read by core's own spellings (`keepEveryTurn`,
+`ownerSheetLatitude`, `playerSheetLatitude`, `ownerItemMoves`, `playerItemMoves`, `tools`), so a
+genre written before `provisos` keeps its rules; the build and the install warn about each such
+field until the genre names it.
+
+A preset's `settings` that pin one of those spellings for a genre that declares `provisos` and does
+not name that field are not read: `presetProvisoWarnings(preset, genre)` says so, and the build
+(`declarationFindings`, when the genre is the package's or a registered one) and the install print it:
+_preset 'x': it sets 'keepEveryTurn', which its genre 'acme:genre/g' does not name as a proviso, so the
+setting is not read. Name the field in the genre's provisos, or remove it from the preset._
+
+### A field your pipelines read: Show outcomes 🚧
+
+Whether a session's prompts carry the numbers of how its checks came out is not a rule core
+enforces: your pipelines read your field and say so on each history read.
+`SHOW_OUTCOMES_FIELD` declares the setting under any key; wire `core:query/session-history@1`'s
+`outcomeNumbers` from it on every history read of every pipeline your genre registers. `false`
+reads each outcome row as its result in words (`metadata.diceWords`, which core stamps on every
+outcome row); anything else reads the rows as written. The Lair reads its field once per pipeline
+with a script step running core's seeded `core:script/read-path`:
+
+```ts nocheck an excerpt of a spec chain
+	.task('showOutcomes', ($) =>
+		C.runScript.v1({ input: { from: $.input.fields, path: 'showChecks' } as any, params: slot.params() }),
+	)
+	.query('history', ($) =>
+		C.sessionHistory.v1({ scope: $.input.sessionScope, outcomeNumbers: $.showOutcomes.main, params: slot.params() }),
+	)
+	// …
+	.defaults((p) => p.scripts('showOutcomes', [{ seedKey: 'core:script/read-path' }]))
+```
+
+⏳ A history read that wires nothing reads the session's `showDice` field instead: a genre whose
+pipelines never wire `outcomeNumbers`, with the field under `showDice`, keeps the behaviour, and so
+does an administrator's copy of a core pipeline whose reads carry no wire (copies stay as they were
+made). The build warns about each registered pipeline of a genre with a `showDice` field that reads
+history unwired. That reading retires with 0.7.
+
+🚧 `characterDetail` (`CHARACTER_DETAIL_FIELD`), `authorsNote` (`AUTHORS_NOTE_FIELD`) and
+`narratorInterjections` (`NARRATOR_INTERJECTIONS_FIELD`) are core's keys (provisional, with the
+owner): declare them under those keys. Core carries the character detail on every cast read and on the session's settings document,
+resolves the author's note for the context template (`{{#with ../authorsNote}}`), and stamps the
+narrator's unprompted line with its cause from the narrator's turn.
 
 ## A preset for someone else's genre
 

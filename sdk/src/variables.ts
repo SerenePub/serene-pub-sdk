@@ -1005,6 +1005,37 @@ export const varStoryCalendar = defineVariable({
 					fields: {
 						every: { type: 'number', description: D('Every this many years.') },
 						month: { type: 'number', description: D('The month that gains the day, from 1.') },
+						skipEvery: {
+							type: 'number',
+							optional: true,
+							description: D('Years divisible by this are not leap years, unless a later level says otherwise.'),
+						},
+						keepEvery: {
+							type: 'number',
+							optional: true,
+							description: D('Years divisible by this are leap years again.'),
+						},
+						more: {
+							type: 'list',
+							optional: true,
+							description: D('The further levels, in order, each a multiple of the one before.'),
+							of: { type: 'number' },
+						},
+						// 🚧 provisional field name and shape.
+						furtherLevels: {
+							type: 'list',
+							optional: true,
+							description: D(
+								'Every level after the first, in order: its years, and whether it adds the leap day back (true) or takes it away (false). Laid out by the host.',
+							),
+							of: {
+								type: 'object',
+								fields: {
+									every: { type: 'number', description: D('Every this many years.') },
+									addsLeapDay: { type: 'boolean', description: D('True when it adds the leap day, false when it takes it away.') },
+								},
+							},
+						},
 					},
 				},
 				eras: {

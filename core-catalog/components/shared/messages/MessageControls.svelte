@@ -8,7 +8,7 @@
 	import { actionIdentity } from "@serene-pub/sdk/component"
 	import { useConversation } from "./conversation.svelte"
 	import type { MessageV1, WidgetAction } from "@serene-pub/sdk/component"
-	import { playbackOf } from "./spokenLine"
+	import { fileCountLabel, fileCountSr, playbackOf } from "./spokenLine"
 
 	/**
 	 * A message's ⋮ menu: every verb the session offers on it, named in words.
@@ -26,6 +26,8 @@
 		 */
 		speech?: {
 			src: string | null
+			/** The line's files as the `audio` `playlist` (2+ files); `src` is then not drawn. */
+			playlist?: string | null
 			hasAudio: boolean
 			/** A take is on file (even under playback `never`): Read aloud reads Say it again. */
 			sayItAgain?: boolean
@@ -165,7 +167,16 @@
 	)
 	/** ⋮ › Speech holds the full player alone: drawn only where there is one. */
 	const speechPlayer = $derived(!!speech?.hasAudio && !!speech.src && speech.playback !== "never")
-	const reportAt = (e: Event) => conv.speech.reportMenuAt(msg.id, playbackOf((e as CustomEvent).detail))
+	/** The file the ⋮ player is on (0-based), off its playhead. */
+	let menuFile = $state(0)
+	const menuFiles = $derived(speech?.playlist ? speech.playlist.split(" ").length : 1)
+	const reportAt = (e: Event) => {
+		const at = playbackOf((e as CustomEvent).detail)
+		if (at) menuFile = at.playlistIndex ?? 0
+		conv.speech.reportMenuAt(msg.id, at)
+	}
+	const menuCount = $derived(fileCountLabel(menuFile, menuFiles))
+	const menuCountSr = $derived(fileCountSr(menuFile, menuFiles))
 	const speechTake = $derived(conv.speech.take(msg.id, "menu"))
 	const menuPlayAttr = $derived(conv.speech.isPlaying(msg.id, "menu") ? { playing: "" } : {})
 	const speakName = (a: WidgetAction) =>
@@ -220,6 +231,9 @@
 	 * wrote this reply and opens the inspector (`inspect-run`), or says there
 	 * is none.
 	 */
+	// Inspect run is offered on a reply, and `SessionMessage.svelte` draws an
+	// administrator's failure detail under a line only where it is not: the two
+	// conditions stay each other's opposite, or the detail shows in neither place.
 	const isReply = $derived(!!msg.characterId || !!msg.isNarratorResponse)
 
 	/**
@@ -471,7 +485,8 @@
 											aria-label="Spoken line player"
 											controls
 											preload="none"
-											src={speech.src}
+											src={speech.playlist ? null : speech.src}
+											{...(speech.playlist ? { playlist: speech.playlist } : {})}
 											{...menuPlayAttr}
 											onplay={(e) => {
 												reportAt(e)
@@ -489,6 +504,7 @@
 											onloadedmetadata={reportAt}
 										></audio>
 									{/key}
+									{#if menuCount}<span data-widget-part="messages.message-speech-count"><span aria-hidden="true">{menuCount}</span><span data-widget-part="messages.spoken-sr">{menuCountSr}</span></span>{/if}
 								</div>
 							</sp-popover>
 						{/if}

@@ -27,6 +27,7 @@ import {
 	sessionRunRows,
 	sessionRunStepRows,
 } from '../core-catalog/src/shared/ui/session-runs/index.js'
+import { routineLogOutcomeWords } from '@serene-pub/core-catalog/session-runs'
 import { mountComponent } from '../cli/src/testing.js'
 
 const CORE_CATALOG = resolve(import.meta.dirname, '..', 'core-catalog')
@@ -200,6 +201,49 @@ describe('the plain half', () => {
 		assert.equal(canShowMoreRuns(3, SESSION_RUNS_FIRST), false)
 		assert.equal(canShowMoreRuns(SESSION_RUNS_MOST, SESSION_RUNS_MOST), false)
 	})
+
+	test('a routine-log row reads its kind and sentence once, never Stopped', () => {
+		const rows = sessionRunRows(
+			[
+				run({ runId: 'p', routineKind: 'paused', outcome: 'halt', haltNodeKey: null, haltReason: 'Paused: nobody has this session open.' }),
+				run({ runId: 's', routineKind: 'skipped', outcome: 'halt', haltNodeKey: null, haltReason: 'Skipped: already waiting' }),
+				run({ runId: 'n', routineKind: 'remarked', outcome: 'halt', haltNodeKey: null, haltReason: 'Scene keeping ran as one.' }),
+				run({ runId: 'e', routineKind: 'remarked', outcome: 'halt', haltNodeKey: null, haltReason: null }),
+				run({ runId: 'h', outcome: 'halt', haltNodeKey: 'g' }),
+			],
+			1,
+			NOW,
+		)
+		assert.equal(rows[0]!.outcomeWords, 'Paused: nobody has this session open.')
+		assert.equal(rows[0]!.stoppedAt, null)
+		assert.equal(rows[0]!.routineKind, 'paused')
+		assert.equal(rows[1]!.outcomeWords, 'Skipped: already waiting')
+		assert.equal(rows[1]!.stoppedAt, null)
+		assert.equal(rows[2]!.outcomeWords, 'Scene keeping ran as one.')
+		assert.equal(rows[3]!.outcomeWords, 'Note')
+		assert.equal(rows[4]!.routineKind, null)
+		assert.equal(rows[4]!.outcomeWords, 'Stopped')
+	})
+
+	test('a routine line has no duration; a run keeps its words', () => {
+		const rows = sessionRunRows(
+			[
+				run({ runId: 's', routineKind: 'skipped', outcome: 'halt', haltNodeKey: null, haltReason: 'Skipped: already waiting', elapsedMs: 0 }),
+				run({ runId: 'r', outcome: 'ok', elapsedMs: 820 }),
+			],
+			1,
+			NOW,
+		)
+		assert.equal(rows[0]!.duration, '')
+		assert.equal(rows[1]!.duration, '820 ms')
+	})
+
+	test('routineLogOutcomeWords: the kind word, a sentence, an unknown kind', () => {
+		assert.equal(routineLogOutcomeWords('ran'), 'Ran')
+		assert.equal(routineLogOutcomeWords('failed', 'timed out'), 'Failed: timed out')
+		assert.equal(routineLogOutcomeWords('toString'), 'toString')
+		assert.equal(routineLogOutcomeWords('weird', 'its words'), 'its words')
+	})
 })
 
 async function mountRuns(
@@ -312,6 +356,38 @@ test(
 				view.root.querySelectorAll('[data-widget-part~="session-runs.step"]').length,
 				1,
 			)
+		} finally {
+			await view.unmount()
+		}
+	},
+)
+
+test(
+	'a routine-log row names its kind once, with no data-outcome, stopped-at or Steps toggle; a halted run keeps them',
+	{ timeout: 120_000 },
+	async () => {
+		const view = await mountRuns(true, (kind) => {
+			if (kind === 'session-runs')
+				return {
+					runs: [
+						run({ runId: 'a', routineKind: 'skipped', outcome: 'halt', haltReason: 'Skipped: already waiting' }),
+						run({ runId: 'b', outcome: 'halt', haltNodeKey: 'gen' }),
+					],
+				}
+			return undefined
+		})
+		try {
+			await view.settle()
+			const entries = view.root.querySelectorAll('[data-widget-part~="session-runs.entry"]')
+			assert.equal(entries.length, 2)
+			const part = (i: number, p: string) => entries[i]!.querySelector(`[data-widget-part~="session-runs.${p}"]`)
+			assert.equal(entries[0]!.hasAttribute('data-outcome'), false)
+			assert.equal((part(0, 'outcome')?.textContent ?? '').trim(), 'Skipped: already waiting')
+			assert.equal(part(0, 'stopped-at') === null, true)
+			assert.equal(part(0, 'steps-toggle') === null, true)
+			assert.equal(entries[1]!.getAttribute('data-outcome'), 'halt')
+			assert.equal((part(1, 'outcome')?.textContent ?? '').trim(), 'Stopped')
+			assert.equal(part(1, 'steps-toggle') === null, false)
 		} finally {
 			await view.unmount()
 		}

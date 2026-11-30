@@ -121,6 +121,8 @@ import {
 	type PresetRegistrationChanges,
 	type RegistrationChange,
 	type RegistrationDecl,
+	type RoutineGroupChange,
+	type RoutineGroupDecl,
 } from './registrations.js'
 import type { SettingValue } from './exposure.js'
 import type { VariableId } from './variables.js'
@@ -205,6 +207,22 @@ export interface PromptDecl {
 	label: I18n
 	/** Field name → prose, exactly as that slot declares them. */
 	fields: Record<string, string>
+	/**
+	 * The pipeline this prompt is filed under: the spec's `id`
+	 * (`<owner>:spec/<name>`, versionless). Session owners are offered the prompt
+	 * on that pipeline's steps, and every other pipeline stops offering it.
+	 * Absent: administrators only.
+	 *
+	 * It may name another package's pipeline. That is accepted: on a pub where
+	 * that pipeline is not installed it resolves to nothing, and the prompt is
+	 * offered to administrators only.
+	 *
+	 * ⚠ Not `defaultForSpecs` — that says which pipelines' shipped configuration
+	 * *starts* on a row, a different claim.
+	 * @experimental
+	 * @ruling PR3
+	 */
+	forPipeline?: string
 }
 
 /**
@@ -559,7 +577,17 @@ export interface PresetInput {
 	 * 🚧 Changes to registrations of the genre's defaults — `{ of: reckoning, mode: 'review' }`:
 	 * the registration object, and the fields that differ.
 	 */
-	change?: ReadonlyArray<{ of: RegistrationDecl } & Partial<Pick<RegistrationDecl, 'values' | 'mode' | 'when' | 'allowStacking' | 'caps' | 'order' | 'label'>>>
+	change?: ReadonlyArray<
+		{ of: RegistrationDecl; group?: RoutineGroupDecl } & Partial<
+			Pick<RegistrationDecl, 'values' | 'mode' | 'when' | 'allowStacking' | 'caps' | 'order' | 'label'>
+		>
+	>
+	/** 🚧 Routine groups this preset declares — `routineGroup(cadence, { key })` values. */
+	groups?: readonly RoutineGroupDecl[]
+	/** 🚧 Changes to routine groups of the genre's defaults — `{ of: scenes, run: 'parallel' }`: the routine group object, and the fields that differ. */
+	changeGroups?: ReadonlyArray<
+		{ of: RoutineGroupDecl } & Partial<Pick<RoutineGroupDecl, 'cadence' | 'label' | 'when' | 'allowStacking' | 'caps' | 'run'>>
+	>
 	/** 🚧 Package requirements with version ranges — `acme.dice@^1.2` (A16). `use('…@range')` pipelines add their own. */
 	requires?: readonly string[]
 	/**
@@ -614,6 +642,7 @@ const presetParentSentence = (where: string, k: string): string =>
 export function presetLevelFindings(
 	preset: { slug?: string; genre?: unknown; registrations?: PresetRegistrationChanges } | null | undefined,
 	genreDefaults?: readonly RegistrationDecl[],
+	genreGroups?: readonly RoutineGroupDecl[],
 ): string[] {
 	if (!preset || typeof preset !== 'object') return ['a preset is an object — make it with preset({ … })']
 	const where = `preset '${preset.slug ?? '?'}'`
@@ -632,8 +661,21 @@ export function presetLevelFindings(
 			if (!held.has(c.key))
 				out.push(`${where} changes '${c.key}', which its genre's defaults do not register — a preset changes the genre's defaults, never another preset's changes (R2)`)
 	}
+	if (changes && genreGroups) {
+		const held = new Set<string>([...genreGroups.map((g) => g.key), ...(changes.groups ?? []).map((g) => g.key)])
+		for (const c of changes.changeGroups ?? [])
+			if (!held.has(c.key))
+				out.push(`${where} changes routine group '${c.key}', which its genre's defaults do not declare — a preset changes the genre's defaults, never another preset's changes (R2)`)
+	}
 	return out
 }
+
+const isRoutineGroupShaped = (v: unknown): v is RoutineGroupDecl =>
+	!!v &&
+	typeof v === 'object' &&
+	typeof (v as RoutineGroupDecl).key === 'string' &&
+	!!(v as RoutineGroupDecl).cadence &&
+	typeof (v as RoutineGroupDecl).cadence.id === 'string'
 
 const isRegistrationShaped = (v: unknown): v is RegistrationDecl =>
 	!!v &&
@@ -646,7 +688,10 @@ const isPresetShaped = (v: unknown): boolean =>
 	!!v && typeof v === 'object' && typeof (v as { slug?: unknown }).slug === 'string' && ('bindings' in (v as object) || 'genre' in (v as object))
 
 /** The fields a preset's `change` may state beside `of`. */
-const PRESET_CHANGE_KEYS = ['values', 'mode', 'when', 'allowStacking', 'caps', 'order', 'label'] as const
+const PRESET_CHANGE_KEYS = ['values', 'mode', 'when', 'allowStacking', 'caps', 'order', 'label', 'group'] as const
+
+/** The fields a preset's `changeGroups` may state beside `of`. */
+const PRESET_GROUP_CHANGE_KEYS = ['cadence', 'label', 'when', 'allowStacking', 'caps', 'run'] as const
 
 /** `<package>@<range>` — a package requirement with a semver range (A16). */
 const PACKAGE_REQUIREMENT = /^([a-z0-9]+(?:[.-][a-z0-9]+)*)@([~^<>=]*\s*\d[\w.+\-<>=|^~* ]*)$/
@@ -927,7 +972,14 @@ const assertCastFloor = (v: { characters?: number; personas?: number }, where: s
  * in). Throws the first mistake, with the fix.
  */
 function presetRegistrationsOf(input: PresetInput, where: string): PresetRegistrationChanges | undefined {
-	if (input.register === undefined && input.drop === undefined && input.change === undefined) return undefined
+	if (
+		input.register === undefined &&
+		input.drop === undefined &&
+		input.change === undefined &&
+		input.groups === undefined &&
+		input.changeGroups === undefined
+	)
+		return undefined
 	const one = (v: unknown, at: string): RegistrationDecl => {
 		if (isPresetShaped(v) && !isRegistrationShaped(v))
 			throw new Error(`${at} names a preset — a preset never builds on another preset (R2); name registrations`)
@@ -950,15 +1002,47 @@ function presetRegistrationsOf(input: PresetInput, where: string): PresetRegistr
 		for (const k of Object.keys(c))
 			if (k !== 'of' && !(PRESET_CHANGE_KEYS as readonly string[]).includes(k))
 				throw new Error(`${at}: '${k}' is not something a preset changes — one of ${PRESET_CHANGE_KEYS.join(', ')}`)
+		if (c.group !== undefined && !isRoutineGroupShaped(c.group))
+			throw new Error(`${at}.group is not a routine group — pass routineGroup(…)`)
 		return Object.freeze({
 			key: of.key,
-			...Object.fromEntries(PRESET_CHANGE_KEYS.filter((k) => c[k] !== undefined).map((k) => [k, c[k]])),
+			...Object.fromEntries(
+				PRESET_CHANGE_KEYS.filter((k) => c[k] !== undefined).map((k) => [
+					k,
+					k === 'group' ? (c.group as RoutineGroupDecl).key : c[k],
+				]),
+			),
 		}) as RegistrationChange
+	})
+	if (input.groups !== undefined && !Array.isArray(input.groups))
+		throw new Error(`${where}.groups is a list of routine groups`)
+	const groups = (input.groups ?? []).map((g, i) => {
+		if (!isRoutineGroupShaped(g))
+			throw new Error(`${where}.groups[${i}] is not a routine group — make it with routineGroup(cadence, { key })`)
+		return g
+	})
+	if (input.changeGroups !== undefined && !Array.isArray(input.changeGroups))
+		throw new Error(`${where}.changeGroups is a list of routine group changes`)
+	const changeGroups: RoutineGroupChange[] = (input.changeGroups ?? []).map((raw, i) => {
+		const at = `${where}.changeGroups[${i}]`
+		if (!raw || typeof raw !== 'object') throw new Error(`${at}: { of: routine group, …changes }`)
+		const c = raw as Record<string, unknown>
+		if (!isRoutineGroupShaped(c.of))
+			throw new Error(`${at}.of is not a routine group — make it with routineGroup(cadence, { key })`)
+		for (const k of Object.keys(c))
+			if (k !== 'of' && !(PRESET_GROUP_CHANGE_KEYS as readonly string[]).includes(k))
+				throw new Error(`${at}: '${k}' is not something a preset changes — one of ${PRESET_GROUP_CHANGE_KEYS.join(', ')}`)
+		return Object.freeze({
+			key: c.of.key,
+			...Object.fromEntries(PRESET_GROUP_CHANGE_KEYS.filter((k) => c[k] !== undefined).map((k) => [k, c[k]])),
+		}) as RoutineGroupChange
 	})
 	return Object.freeze({
 		...(register.length ? { register: Object.freeze(register) } : {}),
 		...(drop.length ? { drop: Object.freeze(drop) } : {}),
 		...(change.length ? { change: Object.freeze(change) } : {}),
+		...(groups.length ? { groups: Object.freeze(groups) } : {}),
+		...(changeGroups.length ? { changeGroups: Object.freeze(changeGroups) } : {}),
 	})
 }
 

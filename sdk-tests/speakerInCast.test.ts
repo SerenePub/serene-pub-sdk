@@ -27,7 +27,7 @@ const DECLARES: Array<[string, string]> = [
 
 describe('speakerInCast · declaration', () => {
 	for (const [name, id] of DECLARES) {
-		test(`${id} declares it, last`, () => {
+		test(`${id} declares it, right before speakerMemory`, () => {
 			assert.equal((C as any)[name].descriptor.id, id)
 			const schema = schemaOf(name)
 			const f = schema.speakerInCast
@@ -38,7 +38,8 @@ describe('speakerInCast · declaration', () => {
 			assert.equal(typeof f.description, 'string')
 			assert.ok(f.description.length > 0)
 			const keys = Object.keys(schema)
-			assert.equal(keys[keys.length - 1], 'speakerInCast')
+			// (cm-1-w4: was last; `speakerMemory` follows it)
+			assert.equal(keys[keys.length - 2], 'speakerInCast')
 		})
 	}
 
@@ -57,7 +58,8 @@ describe('speakerInCast · declaration', () => {
 
 	test('earlier-scenes keeps share just before it', () => {
 		const keys = Object.keys(schemaOf('earlierScenes'))
-		assert.deepEqual(keys, ['share', 'speakerInCast'])
+		// (cm-1-w4: was ['share', 'speakerInCast'])
+		assert.deepEqual(keys, ['share', 'speakerInCast', 'speakerMemory'])
 	})
 
 	for (const [name, id] of [['sessionHistory', 'core:query/session-history@1']]) {

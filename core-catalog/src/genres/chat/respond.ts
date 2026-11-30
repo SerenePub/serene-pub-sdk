@@ -48,14 +48,19 @@ export const ASSISTANT_RESPOND_VERSION = '1.0.0'
 export const ASSISTANT_TOOL_PASSES = 4
 
 /**
- * 🚧 Basic's assembly template: the Assistant's instructions, the lorebook
- * excerpts when any were retrieved, then the conversation — the Guide's
+ * 🚧 Basic's assembly template: the Assistant's instructions, the scenario
+ * when there is one, the lorebook excerpts when any were retrieved, then the
+ * conversation — the Guide's
  * layout without the docs. Triple-stashed: prose going to a model.
  * @experimental
  */
 export const ASSISTANT_RESPOND_TEMPLATE = `{{#systemBlock}}
 {{#if instructions}}
 {{{instructions}}}
+{{/if}}
+{{#if scenario}}
+
+{{{scenario}}}
 {{/if}}
 {{#if worldLore}}
 
@@ -103,13 +108,17 @@ From the lorebook attached to this session: the person's own reference notes, re
 
 /**
  * 🚧 Agentic's assembly template: the loop's own opening text (`system`, the
- * `assistant-agentic` row), the tools advertised, the lorebook excerpts, the
- * tools' results so far, the conversation, and the closing reminder
+ * `assistant-agentic` row), the scenario when there is one, the tools
+ * advertised, the lorebook excerpts, the tools' results so far, the conversation, and the closing reminder
  * (`postHistory`). Triple-stashed, as every shipped context template.
  * @experimental
  */
 export const ASSISTANT_AGENTIC_TEMPLATE = `{{#systemBlock}}
 {{{system}}}
+{{#if scenario}}
+
+{{{scenario}}}
+{{/if}}
 
 {{{advertisement}}}
 {{#if worldLore}}

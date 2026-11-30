@@ -269,6 +269,14 @@ In Liquid: `{{ date | formatDate }}` and `{{ dateDelta | formatDateDelta }}`. Bo
 The layout decides where and how these print. A custom node that flattens a date to text first takes
 that choice away from every layout; don't.
 
+### A leap rule is a chain of levels
+
+🚧 A calendar's leap rule is `every`, then optionally `skipEvery`, `keepEvery` and `more`, each level
+a multiple of the one before. The last level that divides a year decides: the first, third, fifth…
+adds the leap day; the second, fourth… takes it away. Five levels: `{ every: 2, month: 2, skipEvery: 6,
+keepEvery: 18, more: [54, 162] }`. A rule has at most 8 levels (`STORY_LEAP_MAX_LEVELS`);
+`storyLeapLevels(rule)` lists them.
+
 ## Not yet built
 
 Weather settings (`kinds`, `outdoorPenalty`, `byRegion`) are held: the weather picks among the

@@ -210,7 +210,13 @@ test('the genre is published: its pipelines, its preset, both envoys seated', ()
 	assert.deepEqual(on('core:event/session-created@1'), [cat.DUNGEON_CRAWLER_CREATE_SPEC_ID])
 	assert.deepEqual(on('core:event/message-respond@1'), [cat.DUNGEON_CRAWLER_RESPOND_SPEC_ID])
 	assert.deepEqual(on('core:event/member-added@1'), [cat.DUNGEON_CRAWLER_WELCOME_SPEC_ID])
-	assert.deepEqual(on('core:event/annex-changed@1'), [cat.DUNGEON_CRAWLER_TURN_ORDER_SPEC_ID])
+	// One registration on Turn order asked, never one per event: its causes are its `when`.
+	assert.deepEqual(on('core:event/turn-order-asked@1'), [cat.DUNGEON_CRAWLER_TURN_ORDER_SPEC_ID])
+	assert.deepEqual(on('core:event/annex-changed@1'), [])
+	assert.deepEqual(regs.find((r) => r.pipeline === cat.DUNGEON_CRAWLER_TURN_ORDER_SPEC_ID)!.when, {
+		on: 'event.asked',
+		in: [...cat.DUNGEON_CRAWLER_TURN_ORDER_EVENTS],
+	})
 	assert.deepEqual(
 		regs.flatMap((r) => (r.trigger.family === 'action' ? [r.trigger.action] : [])),
 		[

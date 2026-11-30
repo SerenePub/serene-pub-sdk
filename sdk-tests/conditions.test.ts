@@ -130,6 +130,19 @@ describe('sessionOf(genre) — the typed view, from declarations only', () => {
 		assert.equal(s.message.isNewest.path, 'item.isNewest')
 	})
 
+	test('s.rounds(channel) reads one story channel’s round by name (CP1)', () => {
+		assert.equal(s.rounds('main').path, 'session.rounds.main')
+		assert.equal(s.rounds('main:1').path, 'session.rounds.main')
+		assert.equal(s.rounds('side').path, 'session.rounds.side')
+		assert.equal(evaluateCondition(gte(s.rounds('side'), 2), { session: { rounds: { side: 3 } } }), true)
+		assert.equal(evaluateCondition(gte(s.rounds('side'), 2), { session: { round: 3, rounds: { main: 3 } } }), false)
+		assert.equal(evaluateCondition(eq(s.rounds('side'), 3), { session: { round: 3, rounds: { main: 3 } } }), false)
+		assert.throws(() => s.rounds(''), /s\.rounds\(channel\): name a channel by its slug/)
+		assert.throws(() => s.rounds('a.b'), /name a channel by its slug/)
+		assert.throws(() => s.rounds(3 as never), /name a channel by its slug/)
+		assert.equal(conditionPropsOf(s).some((p) => p.name.startsWith('rounds') || p.prop.path.startsWith('session.rounds')), false)
+	})
+
 	test('a property no declaration made is absent at run time too', () => {
 		assert.equal((s.world as Record<string, unknown>).wind, undefined)
 		assert.equal((s.world as Record<string, unknown>).hp, undefined, 'hp attaches to the cast')

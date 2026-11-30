@@ -7,7 +7,7 @@ import { actionIdentity, compile, slot, spec } from '@serene-pub/sdk'
 import * as C from '@serene-pub/contracts'
 import { bareEntryTypeId, locationEntryType } from '../../registry/entries.js'
 import { applyWiring, jsonPart, scriptStep, textPart, wiring } from '../../shared/calls.js'
-import { LAIR_ROOM_DRAFT_SCHEMA } from './names.js'
+import { LAIR_ROOM_DRAFT_SCHEMA, LAIR_SHOW_OUTCOMES_KEY } from './names.js'
 import { LAIR_ROOM_SCRIPT } from './scripts.js'
 
 /* ── The party knocks: the answer ───────────────────────────────────────── */
@@ -102,6 +102,7 @@ const ROOM_ACTION_KEY = 'room'
 export const lairRoomAnswerSpec = () => {
 	const w = wiring()
 	return compile(
+		jsonPart(
 		spec(LAIR_ROOM_ANSWER_SPEC_ID, {
 			version: LAIR_ROOM_ANSWER_VERSION,
 			taxonomy: { role: 'action'},
@@ -173,7 +174,13 @@ export const lairRoomAnswerSpec = () => {
 				],
 			},
 		})
-			.inlet('input', C.userMessage.v1(), { suits: [] })
+			.inlet('input', C.userMessage.v1(), { suits: [] }),
+			w,
+			'showOutcomes',
+			($) => $.input.fields,
+			LAIR_SHOW_OUTCOMES_KEY,
+			'Show outcomes',
+		)
 			.task('answer', ($) =>
 				C.readAnswer.v1({ payload: $.input.payload, form: $.input.form }),
 			)
@@ -183,6 +190,7 @@ export const lairRoomAnswerSpec = () => {
 						c.query('read', ($) =>
 							C.sessionHistory.v1({
 								scope: $.input.sessionScope,
+								outcomeNumbers: $.showOutcomes.main,
 								params: slot.params(),
 							}),
 						),

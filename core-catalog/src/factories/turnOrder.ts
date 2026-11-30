@@ -4,51 +4,42 @@
  *
  * ## What this spec is
  *
- * One pipeline, bound to every session event a genre cares about, that
+ * **One option among a genre's turn order options** on Turn order asked. It
  * answers the question "whose turn is it" by **writing it down**:
  *
  * ```
  * event ─► history ─► pool ─► mentioned ─► strategy ─► set-turn-order
  * ```
  *
- * On the rules path it calls no model, writes no message and costs no token
- * — five reads and a `jsonb_set`. A genre may add the optional model path
- * (R41, `advise`), which asks a model once per recompute when the session's
- * `turnMode` is `model`. What it produces is the session's stored turn order:
- * the prepared turns, the candidates they were drawn from, and what the
- * order answers. Every surface that used to ask "who is next" by running a
- * decider now renders that state, and the reply run fires an entry out of
- * it (§4.6).
+ * On a rules strategy it calls no model, writes no message and costs no token
+ * — five reads and a `jsonb_set`. The model option (`modelTurnOrder`) seats an
+ * oracle in place of `strategy`, which asks a model once per recompute. What
+ * it produces is the session's stored turn order: the prepared turns, the
+ * candidates they were drawn from, and what the order answers. Every surface
+ * that asks "who is next" renders that state, and the reply run fires an
+ * entry out of it (§4.6).
  *
- * ## Why it replaced the decider
+ * ## Options, not swaps
  *
- * Until 2026-09-21 the respond spec ran up to a `speaker` node and halted
- * when nobody was due. Three things were wrong with that and all three go
- * away here: the answer existed only inside a run, so a person could not
- * see whose turn it was without starting one; "nobody is due" was a halt,
- * which is an error shape for an ordinary state; and the trigger had to
- * know about turn-taking to read the halt as quiet. Now the order is a
- * document, an empty order is an answer, and the trigger decides nothing.
+ * A genre registers one pipeline per option on Turn order asked (R24); the
+ * session's choice picks which one runs, and the one marked `default` runs
+ * when it chose none. The causes an option answers are its registration's
+ * `when` over `event.asked`, never part of the document. A strategy is not
+ * swapped into a node: each option pins its own, and keeps its own pool and
+ * mention settings.
  *
- * ## One spec per genre (R27, the modder pass, 2026-09-23)
+ * ## One document per option (R27)
  *
- * `turnOrderSpec()` below is the **public** builder: core calls it four
- * times, one per genre (`core:spec/<genre>-turn-order`), and a plugin genre
- * calls the same function. One document serves one genre — the preset check
- * refuses a preset binding a spec whose lock names another genre (24 §4) —
- * so the two shared slugs this file shipped at A6 (`core:spec/turn-order`,
- * `core:spec/turn-order-narrator`) are retired.
- *
- * A cast genre pins round robin; a planner genre (Adventure, the Lair)
- * pins `turn-narrator`, so it gets exactly one narrator turn per send —
- * Adventure's pool admits nobody; the Lair's admits its delvers, for the
- * character turns a standing turn plan names. What a session may pick instead is
- * the `strategy` node's `expose.swaps` (R28) — chat lists the other five
- * core strategies; the rest list none, so they render no control.
+ * `turnOrderSpec()` below is the **public** builder, with one ready-made
+ * builder per core strategy: `roundRobinTurnOrder`, `byUserTurnOrder`,
+ * `randomTurnOrder`, `narratorTurnOrder` and `modelTurnOrder`. One document
+ * serves one genre — the preset check refuses a preset binding a spec whose
+ * lock names another genre (24 §4) — so an option's id is taken, never derived.
  */
-import { compile, slot, spec, sessionEvents, S } from '@serene-pub/sdk'
+import { compile, coreEvents, slot, spec, S } from '@serene-pub/sdk'
 import * as C from '@serene-pub/contracts'
-import type { Descriptor, GenreDecl, NodeSpec, SpecDocument } from '@serene-pub/sdk'
+import type { ConditionDecl, Descriptor, GenreDecl, NodeSpec, SpecDocument } from '@serene-pub/sdk'
+import { applyWiring, jsonPart, wiring } from '../shared/calls.js'
 import { chainIf, type ScopeOf } from '../shared/chains.js'
 
 /**
@@ -85,48 +76,6 @@ export const UNPROMPTED_MODES_SCRIPT = Object.freeze({
 export const TURN_ORDER_VERSION = '1.0.0'
 
 /**
- * The nine events a cast genre recomputes on (§4.5).
- *
- * Every one of them can change who should speak next: a row landing, a row
- * leaving, a seat being switched off, a setting moving, a branch being
- * born. There is no gating (R1) — the list is what the genre declares and
- * the inlet locks, and a genre that wants fewer binds fewer.
- * @public
- */
-export const TURN_ORDER_EVENTS = [
-	sessionEvents.messageCompleted,
-	sessionEvents.messageEdited,
-	sessionEvents.messageDeleted,
-	sessionEvents.messageHidden,
-	sessionEvents.memberAdded,
-	sessionEvents.memberRemoved,
-	sessionEvents.castChanged,
-	sessionEvents.sessionUpdated,
-	sessionEvents.sessionBranched,
-] as const
-
-/**
- * The four events a planner genre recomputes on: a row landing, a row
- * leaving (deleted, or hidden and shown again), and a branch's birth. Its
- * order is one narrator entry or none — decided by whether the newest
- * visible row is a person's — so exactly the events that change which row
- * is newest move it. A cast change or a settings save cannot, and
- * recomputing on them would be reads for a document that cannot differ.
- *
- * Delete and hide are here (lair pass F6/B9, 2026-09-27) so the order stays
- * honest after a person removes the narrator's last reply: the line they
- * wrote is newest again, and the narrator is ready. Both carry an `edit`
- * cause, which auto-advance never fires on.
- * @experimental
- */
-export const TURN_ORDER_NARRATOR_EVENTS = [
-	sessionEvents.messageCompleted,
-	sessionEvents.messageDeleted,
-	sessionEvents.messageHidden,
-	sessionEvents.sessionBranched,
-] as const
-
-/**
  * A pin a turn-order spec may seat as `strategy`: a task over `candidates`
  * and `messages` that publishes `turn-entries@1` on `main` and `order`.
  * Structural, so a plugin's own strategy fits exactly as core's six do.
@@ -139,7 +88,7 @@ type TurnStrategyDescriptor = Descriptor<
 /**
  * A pin at any type version (`@1`, `@2` …): only `id` and `descriptor` are
  * read, and the node is built from the descriptor. The ports are also checked
- * at build — by the swap fit for a swap, by the spec's edges for the pin.
+ * by the spec's edges.
  * @public
  */
 export type TurnStrategyPin = { readonly id: string; readonly descriptor: TurnStrategyDescriptor }
@@ -150,13 +99,16 @@ type TurnAdviseDescriptor = Descriptor<
 	string
 > & { kind: 'oracle' }
 /**
- * A pin a turn-order spec may seat as `advise` (R41): an oracle over
- * `candidates` and `messages` publishing `turn-entries@1` on `main` and
+ * A pin a turn-order spec may seat as its model strategy (R41): an oracle
+ * over `candidates` and `messages` publishing `turn-entries@1` on `main` and
  * `order`, with a model's `connection`, `sampling` and `prompts` slots —
- * `core:oracle/turn-advise@1`, or a plugin's own.
+ * `core:oracle/turn-advise@1`, or a plugin's own. Its node key is `advise`.
  * @experimental
  */
 export type TurnAdvisePin = { readonly id: string; readonly descriptor: TurnAdviseDescriptor }
+
+/** An oracle pin asks a model; a task pin is a rule. */
+const isAdvise = (pin: TurnStrategyPin | TurnAdvisePin): pin is TurnAdvisePin => pin.descriptor.kind === 'oracle'
 
 /** The node an advise pin seats, whatever its type version. */
 const adviseNode = (
@@ -179,37 +131,35 @@ export interface TurnPoolParams {
 }
 
 /**
- * **The turn-order spec for one genre** (R27). Core's four and every plugin
- * genre's come from this one call:
+ * **One turn order option for one genre** (R27). Core's and every plugin
+ * genre's come from this one call, or from the ready-made builder of the
+ * strategy:
  *
  * ```ts
- * const tavernTurnOrder = turnOrderSpec({
- *   id: 'acme.rp:spec/tavern-turn-order',
- *   genre: tavern,
- *   events: [...TURN_ORDER_EVENTS, sessionEvents.annexChanged],
- *   strategy: C.turnRoundRobin,
- *   swaps: [C.turnRandom, myStrategy],
+ * const tavernRoundRobin = roundRobinTurnOrder(tavern, { id: 'acme.rp:spec/tavern-turn-order' })
+ * register(coreEvents.turnOrderAsked, tavernRoundRobin, {
+ *   label: 'Round robin',
+ *   when: { on: 'event.asked', in: [sessionEvents.messageCompleted] },
+ *   default: true,
  * })
  * ```
  *
- * `id` is taken, never derived (R26). `strategy` is the pin — the default
- * the Turn order control shows, offered first; `swaps` is what a session may
- * pick instead, and none means no control. `pool` is the author preset on
- * the pool node, the one road configuration takes: declared default, the
- * author's preset over it, an administrator's deviation, a session's
- * override last. A preset binds the result like any spec: `bindings: [tavernTurnOrder, …]`.
+ * `id` is taken, never derived (R26). `strategy` is the pin — a task pin is a
+ * rule (node key `strategy`), an oracle pin asks a model (node key `advise`).
+ * `pool` is the author preset on the pool node, the one road configuration
+ * takes: declared default, the author's preset over it, an administrator's
+ * deviation, a session's override last. A preset binds the result like any
+ * spec: `bindings: [tavernRoundRobin, …]`.
  *
- * With `swaps`, `pool`, `mentioned` and `strategy` are marked for session
- * settings (§4.11, R42): who is eligible, the mention rule's lookback, and
- * the strategy. Without, the spec shows no turn control at all.
+ * With `sessionSettings`, `pool` and `mentioned` are marked for session
+ * settings (§4.11, R42): who is eligible and the mention rule's lookback.
+ * Without, the spec shows no turn control at all.
  * @public
  */
 export function turnOrderSpec(opts: {
 	id: string
 	genre: GenreDecl
-	events: readonly string[]
-	strategy: TurnStrategyPin
-	swaps?: readonly TurnStrategyPin[]
+	strategy: TurnStrategyPin | TurnAdvisePin
 	pool?: TurnPoolParams
 	/**
 	 * Which channel the `history` node reads (lair re-plan R6) — the author
@@ -219,15 +169,6 @@ export function turnOrderSpec(opts: {
 	 * person's (R5): the Lair's Sanctum line is answered on the Sanctum.
 	 */
 	historyChannel?: string
-	/**
-	 * The optional model path (R41, M4): the oracle that asks a model who
-	 * speaks. Given, the spec branches after `mentioned` on the genre field
-	 * `turnMode` — `model` runs this oracle, anything else runs `strategy` —
-	 * and the node keys become `decide.model.advise` / `decide.rules.strategy`
-	 * (`turnStrategyNode` answers which). The genre declares `turnMode`
-	 * (`TURN_MODE_FIELD`) so a session can choose. Absent, no branch.
-	 */
-	advise?: TurnAdvisePin
 	/**
 	 * 🚧 Script chains on the `strategy` node, by interior point and seed key
 	 * (`PresetBuilder.scripts`) — `{ select: [{ seedKey }] }` for
@@ -251,22 +192,35 @@ export function turnOrderSpec(opts: {
 	 * write, the `main` composer is closed with `reason` while the pool has
 	 * no candidate at all — no character, persona or envoy seated — and
 	 * opened again once it has one. The session's own answer to "who could
-	 * reply?", read off `pool`, never a count a genre keeps; a Story session
-	 * with nobody in it used to take a line and answer with silence. Absent:
-	 * the composer is left as it is. (`emptyCastClosure` closes the same way
-	 * at create, where no turn order runs yet.)
+	 * reply?", read off `pool`, never a count a genre keeps. Absent: the
+	 * composer is left as it is. (`emptyCastClosure` closes the same way at
+	 * create, where no turn order runs yet.)
 	 */
 	emptyCast?: { reason: string }
+	/** Marks `pool` and `mentioned` for session settings (§4.11, R42). Absent: no turn control. */
+	sessionSettings?: true
+	/**
+	 * 🚧 The key of the genre's field that carries Show outcomes: the
+	 * `history` read wires it as `session-history@1`'s `outcomeNumbers`.
+	 * Absent: the read wires nothing.
+	 */
+	outcomeNumbersFrom?: string
 	version?: string
 }): SpecDocument {
-	const { id, genre, events, strategy, swaps = [], pool = {}, historyChannel, advise, scripts, unprompted, emptyCast, version = TURN_ORDER_VERSION } = opts
-	// The model path branches on the genre field `turnMode`; a genre that
-	// does not declare it could never take it (R26, M4 review).
-	if (advise && !(genre.shape?.fields as Record<string, unknown> | undefined)?.turnMode)
-		throw new Error(
-			`turnOrderSpec('${id}'): advise needs genre '${genre.id}' to declare the field turnMode ` +
-				`(TURN_MODE_FIELD) — without it the model path can never fire`,
-		)
+	const {
+		id,
+		genre,
+		strategy,
+		pool = {},
+		historyChannel,
+		scripts,
+		unprompted,
+		emptyCast,
+		sessionSettings,
+		outcomeNumbersFrom,
+		version = TURN_ORDER_VERSION,
+	} = opts
+	const outcomes = wiring()
 	// The voices read the genre's two fields; a genre that does not declare
 	// them could never turn an unprompted voice on (R26).
 	const fields = (genre.shape?.fields ?? {}) as Record<string, unknown>
@@ -275,26 +229,35 @@ export function turnOrderSpec(opts: {
 			`turnOrderSpec('${id}'): unprompted needs genre '${genre.id}' to declare the fields sideCast and ` +
 				`narratorInterjections (SIDE_CAST_FIELD, NARRATOR_INTERJECTIONS_FIELD) — the voices are its settings`,
 		)
-	// R42: a spec that offers swaps shows its turn controls — who may be
-	// seated, the mention rule, the strategy; one that offers none shows none.
-	const controls = swaps.length ? { expose: { session: true } } : undefined
-	// Only with something to choose: no swaps, no control (R28).
-	const strategyExpose = swaps.length ? { expose: { swaps } } : undefined
+	const advise = isAdvise(strategy) ? strategy : undefined
+	const rule = isAdvise(strategy) ? undefined : strategy
+	// R42: with `sessionSettings`, who may be seated and the mention rule show as turn controls.
+	const controls = sessionSettings ? { expose: { session: true } } : undefined
 
 	/**
-	 * Locked over every event this genre recomputes on (§4.1): one document,
-	 * N binding rows. The visible history is what every rule reads to decide
-	 * who has already spoken; the cast rides on the inlet in the settings
-	 * document (§4.12), resolved after the write that caused this event.
-	 * `pool` decides who may be seated at all; `mentioned` (R8) moves whoever
-	 * was named to the front without changing who is in. `maintenance`
-	 * because it is a background lane (ruled 2026-10-05): it runs after the
-	 * turn, off its critical path, and carries no turn of its own.
+	 * The inlet suits Turn order asked (§4.1): one document per option. The
+	 * visible history is what every rule reads to decide who has already
+	 * spoken; the cast rides on the inlet in the settings document (§4.12),
+	 * resolved after the write that caused this event. `pool` decides who may
+	 * be seated at all; `mentioned` (R8) moves whoever was named to the front
+	 * without changing who is in. `maintenance` because it is a background
+	 * lane (ruled 2026-10-05): it runs after the turn, off its critical path,
+	 * and carries no turn of its own.
 	 */
-	const upToMentioned = spec(id, { version, taxonomy: { role: 'maintenance' } })
-		.inlet('event', C.sessionEvent.v1(), { suits: [...events] })
+	const opened = spec(id, { version, taxonomy: { role: 'maintenance' } }).inlet('event', C.sessionEvent.v1(), {
+		suits: [coreEvents.turnOrderAsked],
+	})
+	/** The genre's Show outcomes field, read off the settings document; with no `outcomeNumbersFrom` the step is not added. */
+	const shown = chainIf(!!outcomeNumbersFrom, opened, (o) =>
+		jsonPart(o, outcomes, 'showOutcomes', ($) => $.event.session, 'fields.' + outcomeNumbersFrom!, 'Show outcomes'),
+	)
+	const upToMentioned = shown
 		.query('history', ($) =>
-			C.sessionHistory.v1({ scope: $.event.sessionScope, params: slot.params() }),
+			C.sessionHistory.v1({
+				scope: $.event.sessionScope,
+				...(outcomeNumbersFrom ? { outcomeNumbers: $.showOutcomes.main } : {}),
+				params: slot.params(),
+			}),
 		)
 		.task(
 			'pool',
@@ -308,42 +271,35 @@ export function turnOrderSpec(opts: {
 			controls,
 		)
 
-	/** The strategy — turns candidates into entries, never halts (an empty order is an answer). */
-	const strategyOf = ($: ScopeOf<typeof upToMentioned>) =>
-		strategyNode(strategy, { candidates: $.mentioned.main, messages: $.history.main })
-
 	/**
-	 * The two paths (R41): the junction reads the settings document on the
-	 * inlet, so `turnMode` cascades like any genre field (§4.13). `advise` is
-	 * in session settings so a plugin's model strategy can be contributed to
-	 * it (R29, M4). Its result port `order` is what the write reads.
-	 * Built as one or the other, typed as both: what follows reads
-	 * `$.decide.order` with a model path, `$.strategy.order` without.
+	 * The strategy — turns candidates into entries, never halts (an empty
+	 * order is an answer). A rule is the task `strategy`; a model is the
+	 * oracle `advise`, whose connection, sampling and prompts are session
+	 * settings. Built as one or the other, typed as both: what follows reads
+	 * `$.advise.order` for a model, `$.strategy.order` for a rule.
 	 */
 	const decided = chainIf(
 		!advise,
 		chainIf(!!advise, upToMentioned, (u) =>
-			u.junction('decide', { on: ($) => $.event.session }, (j) =>
-				j
-					.when('model', { path: (v: TurnModeSession) => v.fields.turnMode, equals: 'model' }, (c) =>
-						c.oracle(
-							'advise',
-							($) =>
-								adviseNode(advise!, {
-									candidates: $.mentioned.main,
-									messages: $.history.main,
-									connection: slot.connection(),
-									sampling: slot.sampling(),
-									prompts: slot.prompts(),
-								}),
-							{ expose: { session: true } },
-						),
-					)
-					.otherwise('rules', (c) => c.task('strategy', strategyOf, strategyExpose)),
+			u.oracle(
+				'advise',
+				($) =>
+					adviseNode(advise!, {
+						candidates: $.mentioned.main,
+						messages: $.history.main,
+						connection: slot.connection(),
+						sampling: slot.sampling(),
+						prompts: slot.prompts(),
+					}),
+				{ expose: { session: true } },
 			),
 		),
-		(u) => u.task('strategy', strategyOf, strategyExpose),
+		(u) =>
+			u.task('strategy', ($: ScopeOf<typeof u>) =>
+				strategyNode(rule!, { candidates: $.mentioned.main, messages: $.history.main }),
+			),
 	)
+	const orderOf = ($: ScopeOf<typeof decided>) => (advise ? $.advise.order : $.strategy.order)
 
 	/**
 	 * 🚧 The voices (lane 2; genre settings since 2026-10-20): the genre's
@@ -354,12 +310,12 @@ export function turnOrderSpec(opts: {
 		d
 			.task(
 				'voices',
-				($) => C.runScript.v1({ input: { session: $.event.session } as any, params: slot.params() }),
+				($) => C.runScript.v1({ input: { session: $.event.session }, params: slot.params() }),
 				{ expose: { label: 'Who may speak up unprompted' } },
 			)
 			.task('unprompted', ($) =>
 				C.turnUnprompted.v1({
-					order: advise ? $.decide.order : $.strategy.order,
+					order: orderOf($),
 					candidates: $.pool.main,
 					messages: $.history.main,
 					modes: $.voices.main,
@@ -369,25 +325,23 @@ export function turnOrderSpec(opts: {
 	)
 
 	const written = voiced
-			/**
-			 * The one write path (§4.2). `basedOnAt` is the answered event's
-			 * instant, so an order computed from an older event is dropped
-			 * rather than landing on top of a newer one; `cause` travels on into
-			 * `turn-order-changed`, which is how auto-advance can tell a
-			 * person's send from a migration's backfill. `order` is the
-			 * strategy's — or, with a model path, the `decide` junction's own
-			 * result port, whichever path fired (M4) — or, with unprompted
-			 * turns, theirs over it.
-			 */
-			.outlet('write', ($) =>
-				C.setTurnOrder.v1({
-					order: unprompted ? $.unprompted.order : advise ? $.decide.order : $.strategy.order,
-					candidates: $.pool.main,
-					basedOnAt: $.event.at,
-					event: $.event.event,
-					cause: $.event.cause,
-				}),
-			)
+		/**
+		 * The one write path (§4.2). `basedOnAt` is the answered event's
+		 * instant, so an order computed from an older event is dropped
+		 * rather than landing on top of a newer one; `cause` travels on into
+		 * `turn-order-changed`, which is how auto-advance can tell a
+		 * person's send from a migration's backfill. `order` is the
+		 * strategy's, or, with unprompted turns, theirs over it.
+		 */
+		.outlet('write', ($) =>
+			C.setTurnOrder.v1({
+				order: unprompted ? $.unprompted.order : orderOf($),
+				candidates: $.pool.main,
+				basedOnAt: $.event.at,
+				event: $.event.event,
+				cause: $.event.cause,
+			}),
+		)
 
 	/**
 	 * The composer gate (`emptyCast`): a side branch after the write, on the
@@ -408,14 +362,14 @@ export function turnOrderSpec(opts: {
 				.when('nobody', { path: 'length', equals: 0 }, (n) =>
 					n.outlet(
 						'close',
-						() => C.setComposerState.v1({ channel: 'main', open: false as any, reason: emptyCast!.reason }),
+						() => C.setComposerState.v1({ channel: 'main', open: false, reason: emptyCast!.reason }),
 						{ expose: { label: 'Close the composer while nobody can reply' } },
 					),
 				)
 				.otherwise('somebody', (o) =>
 					o.junction('closed', { on: ($) => $.event.session }, (c) =>
 						c.when('ours', OURS, (k) =>
-							k.outlet('open', () => C.setComposerState.v1({ channel: 'main', open: true as any }), {
+							k.outlet('open', () => C.setComposerState.v1({ channel: 'main', open: true }), {
 								expose: { label: 'Open the composer once someone can reply' },
 							}),
 						),
@@ -433,39 +387,57 @@ export function turnOrderSpec(opts: {
 				const read = historyChannel ? pooled.params('history', { channel: historyChannel }) : pooled
 				const narrated = unprompted?.narrate ? read.params('unprompted', { narrate: unprompted.narrate }) : read
 				const voices = unprompted ? narrated.scripts('voices', [{ seedKey: UNPROMPTED_MODES_SCRIPT.seedKey }]) : narrated
-				return scripts ? voices.scripts(turnStrategyNode({ advise }), scripts) : voices
+				return applyWiring(scripts ? voices.scripts(advise ? 'advise' : 'strategy', scripts) : voices, outcomes)
 			})
 			.build(),
 	)
 }
 
-/**
- * The settings document as the model path's junction reads it: a genre that
- * offers `advise` declares `turnMode` (`TURN_MODE_FIELD`), refused above
- * otherwise.
- */
-interface TurnModeSession {
-	readonly fields: { readonly turnMode: unknown }
-}
+/** What each builder takes: `turnOrderSpec`'s options but the genre and the strategy it pins. */
+type TurnOrderOptions = Omit<Parameters<typeof turnOrderSpec>[0], 'genre' | 'strategy'>
 
-/** The key of the node a turn-order spec's Turn order control swaps (M4): `strategy`, or `decide.rules.strategy` with a model path. @experimental */
-export const turnStrategyNode = (opts: { advise?: unknown }): 'decide.rules.strategy' | 'strategy' =>
-	opts.advise ? 'decide.rules.strategy' : 'strategy'
+/** **Round robin** option: each in the pool speaks in turn. @experimental */
+export const roundRobinTurnOrder = (genre: GenreDecl, opts: TurnOrderOptions): SpecDocument =>
+	turnOrderSpec({ ...opts, genre, strategy: C.turnRoundRobin })
+
+/** **By user** option: round robin split by the person each seat belongs to. @experimental */
+export const byUserTurnOrder = (genre: GenreDecl, opts: TurnOrderOptions): SpecDocument =>
+	turnOrderSpec({ ...opts, genre, strategy: C.turnUserSplit })
+
+/** **Random** option: the next speaker is drawn at random from the pool. @experimental */
+export const randomTurnOrder = (genre: GenreDecl, opts: TurnOrderOptions): SpecDocument =>
+	turnOrderSpec({ ...opts, genre, strategy: C.turnRandom })
+
+/** **Narrator replies** option: one narrator turn per person's line. @experimental */
+export const narratorTurnOrder = (genre: GenreDecl, opts: TurnOrderOptions): SpecDocument =>
+	turnOrderSpec({ ...opts, genre, strategy: C.turnNarrator })
+
+/** **Model** option: a model decides who speaks (R41); its node key is `advise`. @experimental */
+export const modelTurnOrder = (genre: GenreDecl, opts: TurnOrderOptions): SpecDocument =>
+	turnOrderSpec({ ...opts, genre, strategy: C.turnAdvise })
 
 /**
- * One core genre's turn-order spec, by value (R26): the document, the node its
- * Turn order control swaps, and the events it is bound on. A plugin offering
- * a strategy on it hands `build()` and `strategyNode` to `swaps` — no spec id,
- * no lookup.
+ * One core genre's turn order, by value (R26): its default option's document
+ * and every option the genre registers on Turn order asked.
  * @experimental
  */
 export interface TurnOrderHandle {
 	genre: GenreDecl
-	/** The spec's id — what core's presets bind and `CORE_SPECS` publishes under. */
+	/** The default option's spec id — what core's presets bind and `CORE_SPECS` publishes it under. */
 	spec: string
-	events: readonly string[]
-	/** The spec document, built once. */
+	/** The default option's document, built once. */
 	build: () => SpecDocument
-	/** The node key the genre's Turn order control swaps — read this, never assume `strategy` (R26, M4). */
-	strategyNode: string
+	/** Every option, the default first. */
+	options: ReadonlyArray<{
+		/** The option's spec id. */
+		spec: string
+		/** The option's document, built once. */
+		build: () => SpecDocument
+		label: string
+		/** The definition id the option's strategy step pins (`C.turnRandom.id`, `C.turnAdvise.id` …). */
+		strategy: string
+		/** The causes the option answers: `{ on: 'event.asked', in: [...] }`. */
+		when: ConditionDecl
+		default?: true
+	}>
 }

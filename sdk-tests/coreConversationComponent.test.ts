@@ -10,6 +10,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { resolve } from 'node:path'
 import type { ConversationDossierV1 } from '../core-catalog/src/shared/ui/conversation/index.js'
+import type { MessageV1 } from '@serene-pub/sdk'
 import { CORE_WIDGETS } from '@serene-pub/core-catalog'
 import type { WidgetAction } from '@serene-pub/sdk'
 import { mountComponent } from './harnessGuard.js'
@@ -1723,6 +1724,7 @@ const mountTurnLine = (
 		d?: ConversationDossierV1
 		admin?: boolean
 		entry?: 'turn-line' | 'messages' | 'composer'
+		tier?: string
 	} = {},
 ) =>
 	mountComponent({
@@ -1737,6 +1739,7 @@ const mountTurnLine = (
 			messages: turnRows(opts.reply),
 			settings: opts.settings ?? {},
 			viewer: { userId: 1, isAdmin: !!opts.admin, isGuest: false },
+			...(opts.tier ? { layout: { tier: opts.tier } as never } : {}),
 			scoped: { session_full: opts.d ?? turnDossier() },
 		},
 	})
@@ -1793,10 +1796,58 @@ test('while the reply streams the line says nothing on its left, and the one Sto
 	}
 })
 
+test('a streaming newest row draws no Stop only when the host says a composer shows Send; missing or false keeps it', { timeout: 120_000 }, async () => {
+	const reply = { isGenerating: true, content: '' }
+	const base = turnDossier()
+	const shown = await mountTurnLine({
+		entry: 'messages',
+		reply,
+		d: { ...base, composer: { ...base.composer, sendShown: true } },
+	})
+	try {
+		assert.equal(shown.queryAll(part('messages.message-stop')).length, 0)
+	} finally {
+		await shown.unmount()
+	}
+	// No answer (no composer placed, or the host says nothing): the pill stays.
+	const unknown = await mountTurnLine({ entry: 'messages', reply })
+	try {
+		assert.equal(unknown.queryAll(part('messages.message-stop')).length, 1)
+	} finally {
+		await unknown.unmount()
+	}
+	const hidden = await mountTurnLine({
+		entry: 'messages',
+		reply,
+		d: { ...base, composer: { ...base.composer, sendShown: false } },
+	})
+	try {
+		assert.equal(hidden.queryAll(part('messages.message-stop')).length, 1)
+	} finally {
+		await hidden.unmount()
+	}
+})
+
+test('the waiting line reads short on a phone and in full elsewhere', { timeout: 120_000 }, async () => {
+	const phone = await mountTurnLine({ d: standstillDossier(undefined, false), tier: 'compact' })
+	try {
+		assert.equal(text(phone, 'messages.turn-line-text'), 'Your move, or pick who speaks')
+	} finally {
+		await phone.unmount()
+	}
+	const wide = await mountTurnLine({ d: standstillDossier(undefined, false), tier: 'expanded' })
+	try {
+		assert.equal(text(wide, 'messages.turn-line-text'), 'Waiting for a message — or pick who speaks next')
+	} finally {
+		await wide.unmount()
+	}
+})
+
 test('after a failure the pill says why and the right half is Try again', { timeout: 120_000 }, async () => {
 	const view = await mountTurnLine({ reply: { error: { message: 'connection timed out' }, content: '' } })
 	try {
-		assert.equal(text(view, 'messages.turn-line-status'), 'Last run failed · connection timed out')
+		assert.equal(text(view, 'messages.turn-line-status'), 'Last run failed')
+		assert.equal(view.query(part('messages.turn-line-status'))?.getAttribute('title'), 'connection timed out')
 		assert.equal(view.query(part('messages.turn-line-status'))?.getAttribute('data-turn-state'), 'failed')
 		assert.equal(text(view, 'messages.turn-line-retry'), 'Try again')
 		assert.equal(view.query(part('messages.turn-line-continue')) === null, true)
@@ -1806,6 +1857,37 @@ test('after a failure the pill says why and the right half is Try again', { time
 		assert.equal(last.messageId, 2)
 	} finally {
 		await view.unmount()
+	}
+})
+
+test('Retry and Try again are absent for a viewer who may not rerun the failed reply, present for one who may', { timeout: 120_000 }, async () => {
+	const reply = { error: { message: 'connection timed out' }, content: '' }
+	const dossierFor = (rerunnable: boolean) =>
+		turnDossier({ lines: { 1: line('You'), 2: { ...line('Wren'), controllable: rerunnable, rerunnable } } })
+	const guestTurn = await mountTurnLine({ reply, d: dossierFor(false) })
+	try {
+		assert.equal(guestTurn.query(part('messages.turn-line-retry')) === null, true)
+		assert.equal(guestTurn.query(part('messages.turn-line-continue')) === null, true)
+	} finally {
+		await guestTurn.unmount()
+	}
+	const guestLog = await mountTurnLine({ reply, d: dossierFor(false), entry: 'messages' })
+	try {
+		assert.equal(guestLog.query(part('messages.message-retry')) === null, true)
+	} finally {
+		await guestLog.unmount()
+	}
+	const ownerTurn = await mountTurnLine({ reply, d: dossierFor(true) })
+	try {
+		assert.equal(ownerTurn.query(part('messages.turn-line-retry')) === null, false)
+	} finally {
+		await ownerTurn.unmount()
+	}
+	const ownerLog = await mountTurnLine({ reply, d: dossierFor(true), entry: 'messages' })
+	try {
+		assert.equal(ownerLog.query(part('messages.message-retry')) === null, false)
+	} finally {
+		await ownerLog.unmount()
 	}
 })
 
@@ -1878,6 +1960,73 @@ test('a guest waits for the player, and the player reads Your turn — neither m
 		assert.equal(player.queryAll(part('messages.turn-line-continue')).length, 0)
 	} finally {
 		await player.unmount()
+	}
+})
+
+/** The turn line says why nothing starts by itself: in place of the waiting sentence with no head, a muted second sentence with one. */
+const standstillDossier = (standstill: 'no-turn-order' | 'no-auto-advance' | 'no-extent' | undefined, head: boolean) =>
+	turnDossier({
+		turn: {
+			order: head ? ([{ ref: 'character:3' }] as ConversationDossierV1['turn']['order']) : [],
+			candidates: [{ ref: 'character:3', kind: 'character', name: 'Wren' }],
+			show: true,
+			canChoose: true,
+			...(standstill ? { standstill } : {}),
+		},
+	})
+
+test('no turn order replaces the waiting sentence; the Pick button stays', { timeout: 120_000 }, async () => {
+	const plain = await mountTurnLine({ d: standstillDossier(undefined, false) })
+	try {
+		assert.equal(text(plain, 'messages.turn-line-text'), 'Waiting for a message — or pick who speaks next')
+		assert.equal(plain.queryAll(part('messages.turn-line-standstill')).length, 0)
+	} finally {
+		await plain.unmount()
+	}
+	const view = await mountTurnLine({ d: standstillDossier('no-turn-order', false) })
+	try {
+		assert.equal(text(view, 'messages.turn-line-text'), 'This genre sets no turn order. Pick who speaks, or press Continue.')
+		assert.ok(view.query(part('messages.turn-line-pick')), 'Pick stays')
+		assert.equal(view.queryAll(part('messages.turn-line-standstill')).length, 0)
+	} finally {
+		await view.unmount()
+	}
+	// With a head it draws nothing.
+	const headed = await mountTurnLine({ d: standstillDossier('no-turn-order', true) })
+	try {
+		assert.equal(headed.queryAll(part('messages.turn-line-standstill')).length, 0)
+		assert.equal(text(headed, 'messages.turn-line-text'), 'Wren is ready to continue')
+	} finally {
+		await headed.unmount()
+	}
+})
+
+test('the Auto-advance standstills are a second muted sentence after the head line, and nothing without a head', { timeout: 120_000 }, async () => {
+	const words = {
+		'no-auto-advance': 'This genre sets no Auto-advance, so nothing starts by itself. Press Continue.',
+		'no-extent': 'Auto-advance is on, but this genre does not say how far it runs, so nothing starts by itself. Press Continue.',
+	} as const
+	for (const key of ['no-auto-advance', 'no-extent'] as const) {
+		const view = await mountTurnLine({ d: standstillDossier(key, true) })
+		try {
+			assert.equal(text(view, 'messages.turn-line-text'), 'Wren is ready to continue')
+			assert.equal(text(view, 'messages.turn-line-standstill'), words[key])
+		} finally {
+			await view.unmount()
+		}
+		const bare = await mountTurnLine({ d: standstillDossier(key, false) })
+		try {
+			assert.equal(bare.queryAll(part('messages.turn-line-standstill')).length, 0)
+			assert.equal(text(bare, 'messages.turn-line-text'), 'Waiting for a message — or pick who speaks next')
+		} finally {
+			await bare.unmount()
+		}
+	}
+	const none = await mountTurnLine({ d: standstillDossier(undefined, true) })
+	try {
+		assert.equal(none.queryAll(part('messages.turn-line-standstill')).length, 0)
+	} finally {
+		await none.unmount()
 	}
 })
 
@@ -2239,6 +2388,48 @@ test('a file that fails to load reads Not spoken yet, quietly', { timeout: 120_0
 	}
 })
 
+test('a line of three files is one player with a playlist, a count, a per-file caption and a skip note (spk-1)', { timeout: 120_000 }, async () => {
+	const spoken = {
+		spokenAs: { voice: 'bruno', model: 'Qwen3-TTS', applied: [], ignored: [] },
+		cueMap: {
+			source: 'concatenated',
+			spans: [
+				{ cue: 0, startMs: 0, endMs: 1000, text: 'First.' },
+				{ cue: 1, startMs: 0, endMs: 1000, text: 'Second.', assetIndex: 1 },
+			],
+		},
+		inflection: null,
+		template: null,
+		at: '2020-01-01T00:00:00Z',
+		assetIds: [77, 78, 79],
+	}
+	const take = [77, 78, 79].map((assetId, i) => assetPart(31 + i, i + 1, 'core:audio', null, { assetId, name: `l${i}.wav`, mime: 'audio/wav' }))
+	const view = await mountSpoken({ spoken }, { parts: take })
+	try {
+		assert.equal(parts(view, 'messages.spoken-audio').length, 1, 'one player for the whole line')
+		const [audio] = parts(view, 'messages.spoken-audio')
+		assert.equal(audio!.getAttribute('playlist'), '/media/77 /media/78 /media/79')
+		assert.equal(audio!.getAttribute('src'), null, 'the page owns src')
+		audio!.setAttribute('data-proof', 'spoken-list')
+		const stripCount = () =>
+			parts(view, 'messages.spoken-line')[0]?.querySelector('[data-widget-part~="messages.spoken-count"]')?.textContent ?? ''
+		assert.equal(stripCount().includes('1 of 3'), true)
+		await view.dispatch('[data-proof="spoken-list"]', 'play', { currentTime: 0.5, duration: 1, paused: false, playlistIndex: 1, playlistLength: 3 })
+		assert.equal(stripCount().includes('2 of 3'), true)
+		assert.equal(stripCount().includes('Part 2 of 3'), true)
+		assert.equal(parts(view, 'messages.spoken-caption')[0]?.textContent?.trim(), 'Second.')
+		assert.equal(parts(view, 'messages.spoken-skipped').length, 0)
+		await view.dispatch('[data-proof="spoken-list"]', 'error', { playlistIndex: 2, playlistLength: 3 })
+		assert.deepEqual(parts(view, 'messages.spoken-skipped').map((n) => n.textContent?.trim()), ['A part of this line could not be played.'])
+		assert.equal(parts(view, 'messages.spoken-missing').length, 0, 'some files still play')
+		await view.dispatch('[data-proof="spoken-list"]', 'error', { playlistIndex: 0, playlistLength: 3 })
+		await view.dispatch('[data-proof="spoken-list"]', 'error', { playlistIndex: 1, playlistLength: 3 })
+		assert.deepEqual(parts(view, 'messages.spoken-missing').map((n) => n.textContent?.trim()), ['Not spoken yet'])
+	} finally {
+		await view.unmount()
+	}
+})
+
 // ── heading audio control (owner 2026-10-29): one speech icon, ⋮ › Speech, one playing line ──
 
 const SPOKEN_REC = {
@@ -2438,6 +2629,99 @@ test('a render that throws is said, fatally, and the boundary draws its sentence
 		assert.equal(alerts.length, 1)
 		assert.equal(alerts[0]!.textContent?.trim(), "This widget stopped and can't show anything.")
 		assert.deepEqual(view.refused, [])
+	} finally {
+		await view.unmount()
+	}
+})
+
+/* ── the message: failed detail, lone arrow, written time (owner 2026-11-30) ── */
+
+const messageView = (
+	messages: MessageV1[],
+	opts: { isAdmin?: boolean; d?: ConversationDossierV1 } = {},
+) =>
+	mountComponent({
+		root: CORE_CATALOG,
+		entry: 'components/shared/messages/messages.ts',
+		owner: 'core',
+		coreConversation: true,
+		timeoutMs: 60_000,
+		context: {
+			session: { id: 1, name: 'Proof' },
+			messages,
+			settings: {},
+			viewer: { userId: 1, isAdmin: opts.isAdmin ?? true, isGuest: false },
+			scoped: { session_full: opts.d ?? dossier },
+		},
+	})
+
+test('a failed reply draws no connection detail; a failed line with no character and no Narrator still does', { timeout: 120_000 }, async () => {
+	const error = { message: 'The service did not answer.', connection: { name: 'Local', model: 'm1', detail: 'timed out' } }
+	const view = await messageView([
+		row(1, 'user', 'Hello'),
+		row(2, 'assistant', '', { error }),
+		row(3, 'assistant', '', { error, characterId: null, isNarratorResponse: true }),
+		row(4, 'assistant', '', { error, characterId: null, personaId: 9 }),
+	])
+	try {
+		const details = view.queryAll('[data-widget-part~="messages.message-error-detail"]')
+		assert.equal(details.length, 1)
+		assert.equal(details[0]?.closest('#message-4') !== null, true)
+	} finally {
+		await view.unmount()
+	}
+})
+
+test('the lone forward arrow says a version is kept; a wait sentence wins; versions keep Next swipe', { timeout: 120_000 }, async () => {
+	const swipeDossier = (extra: Record<string, unknown> = {}): ConversationDossierV1 => ({
+		...dossier,
+		...extra,
+		lines: { 1: line('You'), 2: { ...line('Mira'), swipes: { show: true, right: true } }, 3: line('Mira') },
+	})
+	const arrow = (view: { query(s: string): Element | null }) => view.query('[data-widget-part~="messages.message-swipe-next"]')
+	const lone = await messageView([row(1, 'user', 'Hi'), row(2, 'assistant', 'Hello.')], { d: swipeDossier() })
+	try {
+		assert.equal(arrow(lone)?.getAttribute('title'), 'Write another version; this one is kept')
+		assert.equal(arrow(lone)?.getAttribute('aria-label'), 'Write another version; this one is kept')
+	} finally {
+		await lone.unmount()
+	}
+	const waiting = await messageView([row(1, 'user', 'Hi'), row(2, 'assistant', 'Hello.')], {
+		d: swipeDossier({ rerunWaitsFor: 'Wren is writing' }),
+	})
+	try {
+		assert.equal(arrow(waiting)?.getAttribute('title'), 'Next swipe — Wren is writing')
+		assert.equal(arrow(waiting)?.getAttribute('aria-label'), 'Write another version; this one is kept')
+	} finally {
+		await waiting.unmount()
+	}
+	const many = await messageView(
+		[row(1, 'user', 'Hi'), row(2, 'assistant', 'B', { metadata: { swipes: { currentIdx: 1, history: ['A', 'B'] } } })],
+		{ d: swipeDossier() },
+	)
+	try {
+		assert.equal(arrow(many)?.getAttribute('aria-label'), 'Next swipe')
+		assert.equal(arrow(many)?.hasAttribute('title'), false)
+	} finally {
+		await many.unmount()
+	}
+})
+
+test('a reply shows the time it was written; a row without the stamp keeps its creation time', { timeout: 120_000 }, async () => {
+	const written = '2026-11-30T14:03:11.123Z'
+	const view = await messageView([
+		row(1, 'user', 'Hi', { createdAt: '2026-09-24T10:00:00Z' }),
+		row(2, 'assistant', 'Hello.', { createdAt: '2026-09-24T10:00:00Z', metadata: { replyWrittenAt: written } }),
+		row(3, 'assistant', 'Again.', { createdAt: '2026-09-24T10:00:00Z' }),
+	])
+	try {
+		const times = view.queryAll('[data-widget-part~="messages.message-time"]')
+		const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+		const full = (iso: string) => new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
+		assert.equal(times[1]?.textContent?.trim(), clock(written))
+		assert.equal(times[1]?.getAttribute('title'), full(written))
+		assert.equal(times[2]?.textContent?.trim(), clock('2026-09-24T10:00:00Z'))
+		assert.equal(times[2]?.getAttribute('title'), full('2026-09-24T10:00:00Z'))
 	} finally {
 		await view.unmount()
 	}

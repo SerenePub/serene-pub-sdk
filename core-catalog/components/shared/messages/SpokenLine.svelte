@@ -11,18 +11,24 @@
 	 *
 	 * The player is the browser's own (`<audio controls>`): a component runs
 	 * in the UI worker and speaks to the page in attributes and events only,
-	 * so it cannot call `play()`. Hence:
+	 * so it cannot call `play()`. A line of several files is still ONE element:
+	 * it carries `playlist` (the files' app URLs, in play order) and no `src`,
+	 * and the page moves it from file to file, so a small *2 of 3* names the
+	 * file playing. A single file keeps `src`. Hence:
 	 *
 	 * - **Autoplay** is the `autoplay` attribute (core's alone), decided ONCE
-	 *   per audio part: under *Make and play*, the NEWEST line's audio, spoken
+	 *   per line (its first audio part): under *Make and play*, the NEWEST line's audio, spoken
 	 *   since this page opened and still fresh — never an older line, never
 	 *   on page load. A Dialogue box's shown line may too (`atReadingPlace`).
 	 *   A browser that refuses a sound nobody asked for leaves
 	 *   the player waiting; its own play button is right there.
 	 * - **The playhead** arrives as the host `audio` events (1.7: `play`,
 	 *   `pause`, `ended`, `timeupdate` with `{ currentTime, duration, paused }`,
-	 *   seconds). They drive the state glyph, the clock and the **caption**: the
-	 *   words of the cue playing now, read off the recorded cue map.
+	 *   seconds; on a playlist element also `playlistIndex`, `playlistLength`).
+	 *   They drive the state glyph, the clock (of the file playing) and the
+	 *   **caption**: the words of the cue playing now, read off the recorded cue
+	 *   map's spans of that file. A file that cannot load is skipped by the page
+	 *   and said once; every file failing reads *Not spoken yet*.
 	 * - **Speaking…** (speech follow-ups A4): while the line's speak run is live
 	 *   (`metadata.spoken.pending`, a run id) the line reads *Speaking…* with a
 	 *   small **Stop** that raises `onStop(runId)` — the host cancels that run. The
@@ -31,15 +37,19 @@
 	 *   (the `at` of the new record is what freshness reads, not the marker).
 	 */
 	import type { SpokenMeta } from '@serene-pub/sdk/component'
+	import { SvelteSet } from 'svelte/reactivity'
 	import { mediaSrc, type MediaStripItem } from './mediaStrip'
 	import {
 		cueCaptionAt,
+		fileCountLabel,
+		fileCountSr,
 		formatClock,
 		isFresh,
 		isOwnVoice,
 		isSpeaking,
 		moodOf,
 		playbackOf,
+		playlistOf,
 		spokenAsLine,
 		spokenSinceLoad,
 		voiceNameOf,
@@ -56,8 +66,8 @@
 		liveRunIds?: readonly string[]
 		/** Stop was pressed: the host cancels this run. */
 		onStop?: (runId: string) => void
-		/** The line's audio file; null while it has none. */
-		item: MediaStripItem | null
+		/** The line's spoken files in play order; empty while it has none. */
+		items: readonly MediaStripItem[]
 		/** The newest line of the log. */
 		isLastMessage: boolean
 		/** The session's Read aloud setting. */
@@ -93,7 +103,7 @@
 		pending = null,
 		liveRunIds,
 		onStop,
-		item,
+		items,
 		isLastMessage,
 		readAloud,
 		spokenPlayback = 'auto',
@@ -141,9 +151,22 @@
 		failedPart = partId
 		onGone?.(partId)
 	}
-	const src = $derived(item ? mediaSrc(item.assetId) : null)
+	/** `partId:index` of each file of a playlist that failed to load. */
+	const failedFiles = new SvelteSet<string>()
+	const item = $derived(items[0] ?? null)
+	const playlist = $derived(playlistOf(items))
+	const src = $derived(item && !playlist ? mediaSrc(item.assetId) : null)
 	const gone = $derived(!item || failedPart === item.partId)
-	// Only the FIRST element of a part may autoplay: a Stop re-key (take > 0) never does.
+	const someFailed = $derived(!!item && !!playlist && items.some((_, i) => failedFiles.has(`${item.partId}:${i}`)))
+	function failFile(e: Event) {
+		if (!item) return
+		if (!playlist) return fail(item.partId)
+		const index = playbackOf((e as CustomEvent).detail)?.playlistIndex
+		if (index === undefined || index >= items.length) return
+		failedFiles.add(`${item.partId}:${index}`)
+		if (items.every((_, i) => failedFiles.has(`${item.partId}:${i}`))) fail(item.partId)
+	}
+	// Only the FIRST element of a line may autoplay: a Stop re-key (take > 0) never does.
 	const autoplay = $derived(item && spoken && !speaking && take === 0 ? decide(item.partId) : false)
 
 	/** The last thing the player said about itself, with the part it said it for. */
@@ -151,13 +174,16 @@
 	const playback = $derived(item && heard && heard.part === item.partId ? heard : null)
 	const playing = $derived(!!playback && !playback.ended && !playback.at.paused)
 	const menuPlaying = $derived(!!menuAt && !menuAt.paused)
+	const fileIndex = $derived(menuPlaying && menuAt ? (menuAt.playlistIndex ?? 0) : (playback?.at.playlistIndex ?? 0))
 	const caption = $derived(
 		spoken && menuPlaying && menuAt
-			? cueCaptionAt(spoken.cueMap, menuAt.currentTime)
+			? cueCaptionAt(spoken.cueMap, menuAt.currentTime, menuAt.playlistIndex ?? 0)
 			: spoken && playing && playback
-				? cueCaptionAt(spoken.cueMap, playback.at.currentTime)
+				? cueCaptionAt(spoken.cueMap, playback.at.currentTime, playback.at.playlistIndex ?? 0)
 				: null,
 	)
+	const count = $derived(fileCountLabel(fileIndex, items.length))
+	const countSr = $derived(fileCountSr(fileIndex, items.length))
 	const clock = $derived(
 		playback && playback.at.duration > 0
 			? `${formatClock(playback.ended ? playback.at.duration : playback.at.currentTime)} / ${formatClock(playback.at.duration)}`
@@ -171,6 +197,8 @@
 	}
 	/** The host `audio`'s `playing` attribute (1.8): present while the conversation says so. */
 	const playAttr = $derived(shouldPlay ? { playing: '' } : {})
+	/** A line of several files: `playlist` and no `src`. */
+	const playlistAttr = $derived(playlist ? { playlist } : {})
 	/** The player's events, spread on whichever `<audio>` is drawn. */
 	const listeners = {
 		onplay: (e: Event) => hear(e),
@@ -227,7 +255,8 @@
 					{...playAttr}
 					preload="auto"
 					{src}
-					onerror={() => fail(item.partId)}
+					{...playlistAttr}
+					onerror={failFile}
 					{...listeners}
 				></audio>
 			{:else}
@@ -238,12 +267,14 @@
 					{...playAttr}
 					preload="metadata"
 					{src}
-					onerror={() => fail(item.partId)}
+					{...playlistAttr}
+					onerror={failFile}
 					{...listeners}
 				></audio>
 			{/if}
 		{/key}
 		{#if clock}<span data-widget-part="messages.spoken-time">{clock}</span>{/if}
+		{#if count}<span data-widget-part="messages.spoken-count"><span aria-hidden="true">{count}</span><span data-widget-part="messages.spoken-sr">{countSr}</span></span>{/if}
 		<span data-widget-part="messages.spoken-voice" title={asLine}>
 			{#if ownFace}
 				<img data-widget-part="messages.spoken-face" src={ownFace} alt="" />
@@ -277,6 +308,7 @@
 				</sp-menu-item>
 			</sp-menu>
 		{/if}
+		{#if someFailed}<p data-widget-part="messages.spoken-skipped">A part of this line could not be played.</p>{/if}
 		{#if caption}<p data-widget-part="messages.spoken-caption" aria-hidden="true">{caption}</p>{/if}
 	{/if}
 </div>

@@ -24,6 +24,7 @@ import {
 	assertTurnControls,
 	SESSION_CREATION_MODES,
 	channelDecls,
+	channelLoreRole,
 	lorebookReadOptional,
 	lorebookShapeFindings,
 	widgetDeclsFindings,
@@ -32,19 +33,20 @@ import {
 	type SlotDecl,
 } from './descriptors.js'
 import { assertSceneSettings, declaredScenePlace } from './sceneSettings.js'
+import { assertProvisos, provisoWarnings } from './provisos.js'
 import { storyCalendarProblems } from './storyTime.js'
 import { i18nFindings, localeMapOf, type LocaleMap } from './i18n.js'
-import { eventById, notADeclaredEvent } from './events.js'
+import { CORE_EVENTS, eventById, eventIdOf, notADeclaredEvent } from './events.js'
 import { settingsSchemaFindings } from './settings.js'
-import type { RegistrationDecl } from './registrations.js'
-import { exposureFindings, type SettingValue } from './exposure.js'
+import type { RegistrationDecl, RoutineGroupDecl } from './registrations.js'
+import { exposureFindings, templateExposureWarnings, type SettingValue } from './exposure.js'
 import { genreUsesFindings, type GenreUses } from './fit.js'
 import { _withdrawHostStateOf, declareHostState, HOST_PLACE_KEY } from './hostState.js'
 import type { SlotAppliesTo } from './attributes.js'
 import { refuseUnlessIdentical } from './hash.js'
 import { getRuleset, handbookFindings, isRulesetTemplateId, RIGOURS, type HandbookPage, type Rigour } from './rulesets.js'
 import { finding, RULESET_ID_PATTERN, RulesetError } from './repertoires.js'
-import { isActionIdentity, parseSpecId, assertSpecId } from './identity.js'
+import { isActionIdentity, parseActionIdentity, parseSpecId, assertSpecId } from './identity.js'
 import {
 	enabledWhenFindings,
 	normalizeEnabledWhen,
@@ -283,6 +285,11 @@ export interface GenreDecl {
 	 */
 	readonly defaults?: {
 		readonly registrations: readonly { readonly key: string; readonly trigger: { readonly family: string }; readonly pipeline: string }[]
+		/**
+		 * 🚧 The routine groups the genre's routines share — one cadence, one run limit each. Read
+		 * typed with `genreDefaultsOf`.
+		 */
+		readonly groups?: readonly { readonly key: string; readonly cadence: { readonly id: string } }[]
 		readonly settings?: Readonly<Record<string, unknown>>
 	}
 	/**
@@ -401,6 +408,8 @@ export interface GenreDecl {
 	 * story and which are asides is the SPEC's business (its source step's
 	 * params), not the genre's. Absent when unstated, so a genre that says
 	 * nothing hashes as it did.
+	 *
+	 * ⏳ Read for one more release (CP6), then retired: register the pipeline on the summarize-scene action instead.
 	 */
 	/**
 	 * 🚧 The **rigour** this genre's sessions run rulesets at — the options a
@@ -481,7 +490,10 @@ export interface GenreProps {
 	omitWidgets?: readonly WidgetDecl[]
 	/** The layouts this genre ships (`layout()`); the first is its default. */
 	layouts?: readonly GenreLayoutDecl[]
-	/** 🚧 The summarize pipelines this genre owns, by spec id — see `GenreDecl.summarize`. */
+	/**
+	 * 🚧 The summarize pipelines this genre owns, by spec id — see `GenreDecl.summarize`.
+	 * ⏳ Read for one more release (CP6), then retired: register the pipeline on the summarize-scene action instead.
+	 */
 	summarize?: { scene?: string }
 	/** 🚧 The rigour options and default — see `GenreDecl.rigour`. */
 	rigour?: GenreRigour
@@ -1044,6 +1056,128 @@ function assertScenePlaceDeclared(props: GenreProps, id: string): void {
 }
 
 /**
+ * A genre's warnings, never refusals: its template exposures, and stated
+ * defaults that register no turn order option.
+ *
+ * Every template exposure in a genre's `shape.fields`. A genre field's reach
+ * defaults to `'owner'`, so its `template`, `templates` or `variables` field
+ * reaches the session's owner with or without an explicit reach: it warns
+ * either way. The field stays in the declaration (hashes do not move) and
+ * core shows it to administrators only. A genre whose stated defaults register
+ * nothing on `turn-order-asked` is warned, never refused. A shape that still
+ * carries `turnSeatChanges` is warned: the key has no effect. A default
+ * registration whose `when` reads `session.rounds.<name>` for a name that is
+ * not one of the genre's story channels is warned, never refused: it reads as
+ * absent, so the condition is false. A field or setting spelled like a rule core
+ * enforces that `shape.provisos` does not name is warned, never refused.
+ * @experimental
+ * @ruling G7, programme 2.3
+ */
+export function genreWarnings(
+	decl: Pick<GenreDecl, 'id' | 'shape' | 'settings'> & {
+		readonly defaults?: GenreDecl['defaults']
+		readonly summarize?: GenreDecl['summarize']
+	},
+): string[] {
+	const out = templateExposureWarnings(decl.shape?.fields as never, `${decl.id}.shape.fields`, undefined, 'owner')
+	out.push(...autoAdvanceWarnings(decl))
+	if (decl.shape && Object.prototype.hasOwnProperty.call(decl.shape, 'turnSeatChanges'))
+		out.push(`genre '${decl.id}': \`turnSeatChanges\` has no effect and can be removed.`)
+	if (decl.defaults !== undefined) {
+		const asked = eventIdOf(CORE_EVENTS.turnOrderAsked)
+		const registers = (genreDefaultsOf(decl as GenreDecl)?.registrations ?? []).some(
+			(r) => r.trigger.family === 'event' && r.trigger.event === asked,
+		)
+		if (!registers)
+			out.push(
+				`${decl.id}.defaults registers nothing on Turn order asked ('${asked}'); its turn order runs on per-event registrations, which core retires — register one: register(coreEvents.turnOrderAsked, …, { default: true })`,
+			)
+	}
+	out.push(...roundsReadWarnings(decl))
+	out.push(...summarizeSceneWarnings(decl))
+	out.push(...provisoWarnings(decl))
+	return out
+}
+
+/** A genre that declares `summarize.scene` and registers nothing on the summarize-scene action. */
+function summarizeSceneWarnings(
+	decl: Pick<GenreDecl, 'id'> & { readonly summarize?: { readonly scene?: string }; readonly defaults?: GenreDecl['defaults'] },
+): string[] {
+	const scene = decl.summarize?.scene
+	if (typeof scene !== 'string' || scene === '') return []
+	const registers = (genreDefaultsOf(decl as GenreDecl)?.registrations ?? []).some(
+		(r) => r.trigger.family === 'action' && parseActionIdentity(r.trigger.action)?.key === 'summarize-scene',
+	)
+	if (registers) return []
+	return [
+		`genre '${decl.id}': summarize.scene is read for one more release, then retired — register your pipeline on the summarize-scene action instead.`,
+	]
+}
+
+/** `session.rounds.<name>` paths a condition reads, walking `on` / `all` / `any` / `not`. */
+function roundsPathsOf(c: unknown): string[] {
+	if (!c || typeof c !== 'object') return []
+	const o = c as { on?: unknown; all?: unknown; any?: unknown; not?: unknown }
+	if (typeof o.on === 'string') return [o.on]
+	const kids = Array.isArray(o.all) ? o.all : Array.isArray(o.any) ? o.any : o.not !== undefined ? [o.not] : []
+	return kids.flatMap(roundsPathsOf)
+}
+
+/** A default registration that reads the round of a channel that is not a story channel of the genre. */
+function roundsReadWarnings(
+	decl: Pick<GenreDecl, 'id' | 'shape'> & { readonly defaults?: GenreDecl['defaults'] },
+): string[] {
+	if (decl.defaults === undefined) return []
+	const story = channelDecls(decl.shape)
+		.map((c) => c.slug)
+		.filter((slug) => channelLoreRole(decl.shape, slug) === 'story')
+	if (!story.includes('main')) story.unshift('main')
+	const out: string[] = []
+	for (const r of genreDefaultsOf(decl as GenreDecl)?.registrations ?? []) {
+		const names = new Set<string>()
+		for (const path of roundsPathsOf(r.when)) {
+			if (!path.startsWith('session.rounds.')) continue
+			const name = path.slice('session.rounds.'.length)
+			if (!story.includes(name)) names.add(name)
+		}
+		for (const name of names)
+			out.push(
+				`genre '${decl.id}': registration '${r.key}' reads the round of '${name}', which is not one of this genre's story channels (${story.join(', ')}) — it reads as absent, so the condition is false. Name a story channel, or declare '${name}' with lore: 'story'.`,
+			)
+	}
+	return out
+}
+
+/**
+ * What a genre leaves unsaid about Auto-advance. A genre that declares no
+ * `autoAdvance` field offers no switch, so nothing starts by itself in its
+ * sessions; one that declares it and says nothing of `autoAdvanceRuns` (a field,
+ * a pinned setting, or a default setting) never fires. Both are told to the
+ * modder here and to the session's owner on the Turn line. A warning, never a
+ * refusal: a genre expects, it never locks.
+ * @experimental
+ * @ruling TA1 (owner 2026-11-19)
+ */
+export function autoAdvanceWarnings(
+	decl: Pick<GenreDecl, 'id' | 'shape' | 'settings'> & { readonly defaults?: GenreDecl['defaults'] },
+): string[] {
+	const fields = (decl.shape?.fields ?? {}) as Record<string, unknown>
+	if (!('autoAdvance' in fields))
+		return [
+			`genre '${decl.id}': This genre declares no Auto-advance, so nothing starts by itself in its sessions; the session's owner is told so on the Turn line. Declare the field to offer the switch.`,
+		]
+	const says =
+		'autoAdvanceRuns' in fields ||
+		'autoAdvanceRuns' in ((decl.settings ?? {}) as Record<string, unknown>) ||
+		'autoAdvanceRuns' in ((genreDefaultsOf(decl as GenreDecl)?.settings ?? {}) as Record<string, unknown>)
+	return says
+		? []
+		: [
+				`genre '${decl.id}': This genre declares Auto-advance and says nothing of how far it runs, so it never fires; the session's owner is told so on the Turn line. Pin autoAdvanceRuns in the genre's settings, or declare it as a field to offer the choice.`,
+			]
+}
+
+/**
  * Declare a genre. The id is stated in full, under your plugin's slug
  * (`acme.dice:genre/table`), and the genre value is what everything else
  * references.
@@ -1079,6 +1213,7 @@ export function genre<const P extends GenreProps>(
 	// degrade at the write site where nobody is reading.
 	assertSessionWrites(props.shape, id)
 	assertTurnControls(props.shape, id)
+	assertProvisos(props.shape, props.settings, id)
 	assertChannelDecls(props.shape, id)
 	{
 		const proposed = (props.shape as { creationMode?: unknown } | undefined)?.creationMode
@@ -1143,9 +1278,6 @@ export function genre<const P extends GenreProps>(
 		if (seats === undefined || seats.max === 0)
 			throw new Error(`${at} needs character seats: shape.characters is ${seats === undefined ? 'absent' : 'max: 0'}, so every seat would be refused. Declare characters with room for the cast or drop castFromLorebook.`)
 	}
-	// 🚧 Seat changes on each turn (owner 2026-11-09): a boolean opt-in, refused otherwise.
-	if (props.shape?.turnSeatChanges !== undefined && typeof props.shape.turnSeatChanges !== 'boolean')
-		throw new Error(`${id}.shape.turnSeatChanges must be true or false. Declare turnSeatChanges: true for turn-ended to carry the seats that changed, or leave it out.`)
 	assertScenePlaceDeclared(props, id)
 	const events: Record<string, GenreEventDecl> = { ...(props.events ?? {}) }
 	// The turn-order write's own event is core-internal (PLAN-turn-order
@@ -1305,6 +1437,8 @@ export function genre<const P extends GenreProps>(
  */
 export interface GenreDefaults {
 	readonly registrations: readonly RegistrationDecl[]
+	/** 🚧 The genre's routine groups; its default preset presents them unchanged (RG1). */
+	readonly groups?: readonly RoutineGroupDecl[]
 	readonly settings?: Readonly<Record<string, SettingValue>>
 }
 
@@ -1325,8 +1459,8 @@ export function genreDefaultsShapeFindings(raw: unknown, at = 'defaults'): strin
 	if (raw === undefined) return []
 	const out: string[] = []
 	if (!raw || typeof raw !== 'object' || Array.isArray(raw))
-		return [`${at}: the genre's defaults are { registrations: [ … ], settings? } — got ${Array.isArray(raw) ? 'a list' : typeof raw}`]
-	const d = raw as { registrations?: unknown; settings?: unknown }
+		return [`${at}: the genre's defaults are { registrations: [ … ], groups?, settings? } — got ${Array.isArray(raw) ? 'a list' : typeof raw}`]
+	const d = raw as { registrations?: unknown; groups?: unknown; settings?: unknown }
 	if (!Array.isArray(d.registrations))
 		out.push(`${at}.registrations: a list of registrations — register(trigger, pipeline, { … })`)
 	else
@@ -1335,12 +1469,22 @@ export function genreDefaultsShapeFindings(raw: unknown, at = 'defaults'): strin
 			if (!reg || typeof reg !== 'object' || typeof reg.key !== 'string' || !reg.trigger || typeof reg.trigger.family !== 'string' || typeof reg.pipeline !== 'string')
 				out.push(`${at}.registrations[${i}]: not a registration — make each with register(trigger, pipeline, { … })`)
 		})
+	if (d.groups !== undefined) {
+		if (!Array.isArray(d.groups))
+			out.push(`${at}.groups: a list of routine groups — routineGroup(cadence, { key })`)
+		else
+			d.groups.forEach((g, i) => {
+				const grp = g as { key?: unknown; cadence?: { id?: unknown } } | null
+				if (!grp || typeof grp !== 'object' || typeof grp.key !== 'string' || !grp.cadence || typeof grp.cadence.id !== 'string')
+					out.push(`${at}.groups[${i}]: not a routine group — make each with routineGroup(cadence, { key })`)
+			})
+	}
 	if (d.settings !== undefined && (!d.settings || typeof d.settings !== 'object' || Array.isArray(d.settings)))
 		out.push(`${at}.settings: a map of setting key → value (or { value, lock?, askAtStart? })`)
 	for (const k of Object.keys(d))
-		if (k !== 'registrations' && k !== 'settings')
+		if (k !== 'registrations' && k !== 'groups' && k !== 'settings')
 			out.push(
-				`${at}.${k} is not part of the genre's defaults — registrations and settings; the default preset ` +
+				`${at}.${k} is not part of the genre's defaults — registrations, groups and settings; the default preset ` +
 					`says so itself (preset({ …, default: true }))`,
 			)
 	return out
@@ -1351,6 +1495,7 @@ const freezeGenreDefaults = (d: GenreDefaults): GenreDecl['defaults'] =>
 		// The registrations themselves, not copies: the registration door
 		// recognises what `register()` handed out (a string reference warns, R30).
 		registrations: Object.freeze([...d.registrations]),
+		...(d.groups && d.groups.length ? { groups: Object.freeze([...d.groups]) } : {}),
 		...(d.settings && Object.keys(d.settings).length ? { settings: Object.freeze({ ...d.settings }) } : {}),
 	}) as GenreDecl['defaults']
 

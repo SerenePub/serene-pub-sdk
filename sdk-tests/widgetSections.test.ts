@@ -22,6 +22,7 @@ import { join, resolve } from 'node:path'
 import { mountComponent } from './harnessGuard.js'
 import {
 	WIDGET_BASE_SECTIONS,
+	WIDGET_REQUEST_APIS,
 	WIDGET_REQUEST_ASKERS,
 	WIDGET_REQUEST_KINDS,
 	WIDGET_SCOPED_SECTIONS,
@@ -316,8 +317,15 @@ describe('who may ask what (F9)', () => {
 		assert.deepEqual(WIDGET_REQUEST_ASKERS.draft, { scope: 'channel', write: true })
 		// What acts on the session's structure stays core's.
 		// 🚧 `take-seat` (Lair rewrite D5): a guest's seat, opened by name.
-		for (const kind of ['switch-persona', 'add-persona', 'take-seat', 'fire-turn', 'decide-proposal', 'actions-seen', 'summarize'] as const)
+		for (const kind of ['switch-persona', 'write-as', 'add-persona', 'take-seat', 'fire-turn', 'decide-proposal', 'actions-seen', 'summarize'] as const)
 			assert.equal(WIDGET_REQUEST_ASKERS[kind], 'core', kind)
+		// 🚧 `write-as` (SP1): the composer's seat choice — core's only, answered by the session.
+		assert.ok(WIDGET_REQUEST_KINDS.includes('write-as'))
+		assert.equal(WIDGET_REQUEST_APIS['write-as'], 'session')
+		assert.equal(
+			widgetRequestRefusal('write-as', { owner: 'acme.dice', grants: ['session:full'] }),
+			"only core's own widgets ask 'write-as'",
+		)
 		// 🚧 Live scenes (§14 C): every scene boundary writes the session's lorebook — core's only.
 		for (const kind of ['scene-open', 'scene-close', 'scene-move', 'scene-rename', 'scene-remove'] as const) {
 			assert.equal(WIDGET_REQUEST_ASKERS[kind], 'core', kind)

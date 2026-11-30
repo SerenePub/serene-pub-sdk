@@ -46,7 +46,7 @@ Pass `sources` when the entry is a summary of the story; leave it off when it is
 `session-history@1` or `summarize-source@1`/`@2`, a scene's transcript units, or the scenes
 `graph-scenes@1` read — and the host takes the message ids from there.
 
-A summary is committed: the session's settle line moves to the newest message it names, and Back no longer reaches below it.
+A summary is committed: on each story lane it names a message from, the settle line moves to the newest such message, and Back no longer reaches below it there.
 
 The host keeps every message a run read; naming one the run never read writes anyway, with a note in the receipt.
 

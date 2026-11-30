@@ -174,6 +174,7 @@ export function scaffoldValues(opts: ScaffoldPluginOptions): Record<string, stri
 		respondSpecId: `${opts.slug}:spec/respond`,
 		askSpecId: `${opts.slug}:spec/ask`,
 		answerSpecId: `${opts.slug}:spec/answer`,
+		turnOrderSpecId: `${opts.slug}:spec/turn-order`,
 		exampleSpecId: `${opts.slug}:spec/example`,
 		echoDefinitionId: `${opts.slug}:task/echo@1`,
 		saveNoteDefinitionId: `${opts.slug}:outlet/save-note@1`,

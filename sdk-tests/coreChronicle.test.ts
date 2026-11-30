@@ -176,7 +176,7 @@ describe('the clock', () => {
 		)
 		assert.equal(
 			chronicleClockFromDraft({ ...draft, year: ' ' }).problem,
-			'Give the clock a year.',
+			'A date needs a year.',
 		)
 		assert.equal(
 			chronicleClockFromDraft({ ...draft, month: '3.5' }).problem,
@@ -719,6 +719,43 @@ describe('🚧 a lorebook with no timeline', () => {
 			)
 			assert.equal(scenes?.querySelectorAll('[data-widget-part~="chronicle.scene"]').length, 2)
 			assert.equal(scenes?.querySelector('[data-widget-part~="chronicle.open"]') === null, false)
+		} finally {
+			await view.unmount()
+		}
+	})
+})
+
+describe('🚧 Move the clock, with the book’s month names', () => {
+	// The host's vocabulary has no native select: the month is an `sp-combobox`.
+	const MONTH = 'sp-combobox[data-widget-part~="chronicle.field-input"]'
+
+	test('mounted: Month is a list of the names, Day appears with a month, Minute with an hour', { timeout: 120_000 }, async () => {
+		const base = answer()
+		const view = await mountEmpty('chronicle', () =>
+			answer({
+				clock: {
+					...base.clock,
+					present: { year: 412 },
+					months: ['January', 'February', 'March'],
+				},
+			}),
+		)
+		try {
+			await view.settle()
+			await view.click('[data-widget-part~="chronicle.move"]')
+			await view.settle()
+			assert.equal(view.query(MONTH) === null, false)
+			assert.equal(view.queryAll(`${MONTH} sp-option`).length, 4)
+			// Year, Month and Hour: no Day without a month, no Minute without an hour.
+			const parts = () => view.queryAll('[data-widget-part~="chronicle.field-input"]')
+			assert.equal(parts().length, 3)
+			await view.dispatch(MONTH, 'change', { value: '3' })
+			await view.settle()
+			assert.equal(parts().length, 4)
+			// Year, Month, Day, Hour: the hour is the last.
+			await view.input('[data-widget-part~="chronicle.fields"] label:last-of-type input', '9')
+			await view.settle()
+			assert.equal(parts().length, 5)
 		} finally {
 			await view.unmount()
 		}

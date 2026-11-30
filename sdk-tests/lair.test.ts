@@ -536,7 +536,9 @@ describe('the Lair genre declares the reverse crawl, rewritten (R1–R13)', () =
 		// speech fields every speaking genre carries — the session's, not the GM's levers.
 		const SPEECH = ['sessionLanguage', 'speechNarratorVoice', 'speechReadAloud', 'speechTemplate']
 		assert.deepEqual(Object.keys(all).filter((k) => SPEECH.includes(k)).sort(), SPEECH)
-		const f = Object.fromEntries(Object.entries(all).filter(([k]) => !SPEECH.includes(k)))
+		// The Auto-advance switch every core genre declares (tc-1e, TC1) is the session's too.
+		assert.equal(all.autoAdvance?.type, 'boolean')
+		const f = Object.fromEntries(Object.entries(all).filter(([k]) => !SPEECH.includes(k) && k !== 'autoAdvance'))
 		assert.deepEqual(Object.keys(f).sort(), ['askBeforeRolling', 'autoRoll', 'roomsLayer', 'roundWorth', 'sanctumSteers', 'showDice', 'tone'])
 		assert.deepEqual(
 			Object.fromEntries(Object.entries(f).map(([k, v]) => [k, v.default])),
@@ -782,7 +784,9 @@ const PUBLISHED: Record<string, string> = {
 	// Moved 2026-11-05 (lane ed, B1): the create spec's `meta.genre` carries the genre's `settings` (owner sheet latitude); the app's specHashes pin moved the same day. (was 'a5f9511302c15')
 	// Moved 2026-11-11: the Lair declares the round worth.
 	// Moved 2026-11-12: the Lair declares `scenes.mode: 'automatic'`.
-	'core:spec/lair-create': '13ccac77f5b4ce',
+	// Moved 2026-11-18 (tc-1e, TC1): the Lair declares the `autoAdvance` switch and pins `autoAdvanceRuns: 'next'`. (was '13ccac77f5b4ce')
+	// Moved 2026-11-20 (cpl-H1, owner G3D): the Lair's shape declares `provisos: { sheetLatitude: { owner: 'ownerSheetLatitude' } }`. (was '15c36254114526')
+	'core:spec/lair-create': 'a1606b524f3da',
 	// Genres GM (2026-10-23): *Deciding the checks* as the status (G0, S7). (was '18ab1e1e72aac4')
 	// Repair 1 (2026-10-23): its `ruleset-resolve` step(s) name the params slot — the `emits` switch is read. (was '5cbe8f5325b1b')
 	// RF fix 2 (2026-10-23): the voice's reminder lands from the first line — its `prompt` step's trigger is 0. (was 'ee12352ed2052')
@@ -790,27 +794,39 @@ const PUBLISHED: Record<string, string> = {
 	// Moved 2026-10-29 (speech follow-ups A3): the speech tail leaves the delver branch — replies are spoken by their own run. Back to the pre-tail pin (the baseline run with the tail pinned '73fa4f3b363fb'; removing it returns exactly this). (was '73fa4f3b363fb')
 	// Moved 2026-11-15 (time-t6f): the delver voice places `unknownEntries` (`core:query/unknown-entries@1`) and wires its exclusions into its `eligible`. (was 'c4fe814f1e089')
 	// Moved 2026-11-16 (kn-2a): the delver voice no longer places `unknownEntries`; its lore reads leave out what the delver does not know by default (`knownToSpeaker`). Proven: back to exactly the pre-time-t6f pin. (was '14fa075cce73ab')
-	'core:spec/lair-reply': 'c4fe814f1e089',
+	// Moved 2026-11-21 (cpl-H2): every history read wires `outcomeNumbers` from the Lair's Show outcomes field (one `showOutcomes` read-path step). Not proven by deletion. (was 'c4fe814f1e089')
+	'core:spec/lair-reply': '1d20916b2ba6df',
 	'core:spec/lair-welcome': '1bf873c4b48d0b',
 	// Genres GM (2026-10-23): *Keep the books* (G0), the one change grammar (G1, S1), the lift and its step retired (GM). (was '123fac28db816a')
 	// Repair 1 (2026-10-23): its `ruleset-resolve` step(s) name the params slot — the `emits` switch is read. (was '13f43d1c42809')
-	'core:spec/lair-keeper': '1e7e03116e5d3d',
-	'core:spec/lair-scratchpad': '8ffdc89f6eb8',
+	// Moved 2026-11-21 (cpl-H2): its history read wires `outcomeNumbers` (the reckoning routine's `outcomeNumbersFrom`). Not proven by deletion. (was '1e7e03116e5d3d')
+	'core:spec/lair-keeper': '1f009730ae88ed',
+	// Moved 2026-11-21 (cpl-H2): its history read wires `outcomeNumbers` from the Lair's Show outcomes field. Not proven by deletion. (was '8ffdc89f6eb8')
+	'core:spec/lair-scratchpad': 'fc7f212f19e5d',
 	// L4 (2026-10-21): its two saves headed apart — 'File the room, for your review' / 'File the room as drafted'. (was '507d5063e77de')
-	'core:spec/lair-file-current-room': '567f7947865d0',
-	'core:spec/lair-build-room': '7d6ab54d3173c',
-	'core:spec/lair-room-answer': '3d7d4cce10e94',
-	'core:spec/lair-file-room': '638ab8005cf0e',
+	// Moved 2026-11-21 (cpl-H2, the four below too): their history reads wire `outcomeNumbers` from the Lair's Show outcomes field. Not proven by deletion. (was '567f7947865d0')
+	'core:spec/lair-file-current-room': '1cb3f5f1b3e08d',
+	// (was '7d6ab54d3173c')
+	'core:spec/lair-build-room': '10fe009957e508',
+	// (was '3d7d4cce10e94')
+	'core:spec/lair-room-answer': '1e667f9235afb4',
+	// (was '638ab8005cf0e')
+	'core:spec/lair-file-room': 'e6e0ef016e58',
 	'core:spec/lair-whisper': '8e2c522cf5ea9',
 	'core:spec/lair-nudge': '1f6e668013b7c1',
-	'core:spec/lair-trap': '1b7dac15d70c7f',
-	'core:spec/lair-reveal': '1e25c31a42adad',
+	// (cpl-H2, as above; `castellanAction`) (was '1b7dac15d70c7f')
+	'core:spec/lair-trap': 'f5c4143abbb0d',
+	// (cpl-H2, as above; `castellanAction`) (was '1e25c31a42adad')
+	'core:spec/lair-reveal': 'cfbc718b1415d',
 	'core:spec/lair-roll': '196c24d8b373b6',
 	// Genres GM (2026-10-23): *Deciding the check* as the status (G0, S7). (was '10e23e3a75024')
 	// Repair 1 (2026-10-23): its `ruleset-resolve` step(s) name the params slot — the `emits` switch is read. (was '180b95879690f1')
 	'core:spec/lair-roll-answer': '132974277207e4',
-	'core:spec/lair-answer-form': 'e03c023079828',
-	'core:spec/lair-turn-order': 'f6801bd2a7aac',
+	// Moved 2026-11-21 (cpl-H2): its history read wires `outcomeNumbers` (`answerFormSpec`'s `outcomeNumbersFrom`). Not proven by deletion. (was 'e03c023079828')
+	'core:spec/lair-answer-form': '10420a0303e95e',
+	// Turn controls tc-1d (2026-11-18): an option on Turn order asked — its inlet suits the ask, its causes are its registration's `when`. (was 'f6801bd2a7aac')
+	// Moved 2026-11-21 (cpl-H2): its history read wires `outcomeNumbers` (`turnOrderSpec`'s `outcomeNumbersFrom`, a `showOutcomes` step after the inlet). Not proven by deletion. (was '48f8a4190b06e')
+	'core:spec/lair-turn-order': '1ea54fd2c241a6',
 	// Moved 2026-10-25 (pr-6 C3): `save` is `rememberNote` with `sources` and `entryType` history. (was '249eb28ab0204')
 	// Moved 2026-10-25 (pr-6 B4): every summarize-scene spec contributes the close-out action; summaries register it with minAge 0. (was 'eadef3540cfdf')
 	'core:spec/lair-summarize-scene': '8217737712bc2',
@@ -944,6 +960,7 @@ describe("the Lair's defaults: registrations, routines, presets (D7)", () => {
 			'core:spec/lair-whisper#whisper',
 			// 🚧 2026-10-28 (speech build): every core genre registers the per-line speech verbs.
 			'core:spec/speak-message#read-aloud',
+			'core:spec/speak-message#read-aloud-on-settle',
 			'core:spec/speak-message#say-it-as',
 		])
 		assert.deepEqual(routinesOf(effectiveOf('lair-rules')), {
@@ -1001,6 +1018,7 @@ describe("the Lair's defaults: registrations, routines, presets (D7)", () => {
 			'core:spec/lair-trap#trap',
 			'core:spec/lair-whisper#whisper',
 			'core:spec/speak-message#read-aloud',
+			'core:spec/speak-message#read-aloud-on-settle',
 			'core:spec/speak-message#say-it-as',
 		])
 		assert.deepEqual(routinesOf(eff), { 'after-each-round→lair-keeper': 'off', 'every-n-rounds→scene-boundaries': 'full', 'every-n-rounds→scene-summaries': 'full', 'on-event→lair-scratchpad': 'full' })

@@ -43,6 +43,7 @@ interface CastCounts {
 	readonly cast: { readonly sessionCharacters: readonly unknown[]; readonly sessionPersonas: readonly unknown[] }
 }
 
+/** @internal */
 export const STORY_CREATE_SPEC_ID = "core:spec/story-create"
 /** @internal */
 export const STORY_CREATE_VERSION = "2.2.0"

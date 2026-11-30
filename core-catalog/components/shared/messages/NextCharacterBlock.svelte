@@ -16,7 +16,8 @@
 	 *
 	 * An empty order with people to choose from — a round that is over, or
 	 * a manual strategy waiting to be told — waits on a message and offers
-	 * the pick. 🚧 A round that waits on others once the viewer has had their
+	 * the pick (at the compact width, the shorter "Your move, or pick who
+	 * speaks", so the line fits a phone). 🚧 A round that waits on others once the viewer has had their
 	 * say (`waitingFor`, the page's reading) says so: "Waiting for Maren Holt". An order whose entries are all on other channels shows
 	 * nothing here.
 	 *
@@ -68,6 +69,8 @@
 		waitingFor?: readonly string[]
 		/** 🚧 The viewer owns the session: their Continue moves past a waiting player (D5). */
 		viewerIsOwner?: boolean
+		/** Why nothing starts by itself, as the server sent it (to the owner only): said under the line, or in place of the waiting sentence. */
+		standstill?: "no-turn-order" | "no-auto-advance" | "no-extent"
 	}
 
 	let {
@@ -81,8 +84,15 @@
 		canChooseSomeoneElse = true,
 		viewerUserId = null,
 		waitingFor = [],
-		viewerIsOwner = false
+		viewerIsOwner = false,
+		standstill
 	}: Props = $props()
+	const STANDSTILL_WORDS = {
+		"no-turn-order": "This genre sets no turn order. Pick who speaks, or press Continue.",
+		"no-auto-advance": "This genre sets no Auto-advance, so nothing starts by itself. Press Continue.",
+		"no-extent":
+			"Auto-advance is on, but this genre does not say how far it runs, so nothing starts by itself. Press Continue."
+	} as const
 	const waitingWords = $derived(
 		waitingFor.length ? `Waiting for ${new Intl.ListFormat("en", { style: "long", type: "conjunction" }).format([...waitingFor])}` : ""
 	)
@@ -140,7 +150,9 @@
 {:else if shouldShow && !order.length && candidates.length}
 	<div data-widget-part="messages.turn-line-waiting turn-line.waiting messages.next-up-waiting turn-line.next-up-waiting">
 		<span data-widget-part="messages.turn-line-text turn-line.text messages.next-up-text turn-line.next-up-text">
-			Waiting for a message — or pick who speaks next
+			{standstill === "no-turn-order" ? STANDSTILL_WORDS["no-turn-order"] : conversation.ctx.layout?.v1?.tier === "compact"
+				? "Your move, or pick who speaks"
+				: "Waiting for a message — or pick who speaks next"}
 		</span>
 		<button type="button" data-widget-part="messages.turn-line-pick turn-line.pick messages.next-up-pick turn-line.next-up-pick" onclick={onSomeoneElse}>
 			<sp-icon name="users" size="14"></sp-icon>
@@ -203,6 +215,9 @@
 			<p data-widget-part="messages.turn-line-skip turn-line.skip">
 				Continue moves past {headName}: their turn is skipped this round.
 			</p>
+		{/if}
+		{#if standstill === "no-auto-advance" || standstill === "no-extent"}
+			<p data-widget-part="messages.turn-line-standstill turn-line.standstill">{STANDSTILL_WORDS[standstill]}</p>
 		{/if}
 		{#if after.length}
 			<p data-widget-part="messages.turn-line-after turn-line.after messages.next-up-after turn-line.next-up-after">

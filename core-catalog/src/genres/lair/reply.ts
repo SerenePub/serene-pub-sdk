@@ -54,7 +54,7 @@ import { applyWiring, jsonPart, scriptStep, textPart, wiring, type ChainNodes, t
 import { bareEntryTypeId, locationEntryType } from '../../registry/entries.js'
 import { lairRoomAnswerSpec } from './roomAnswer.js'
 import { LAIR_ROLL_ANSWER_ACTION, LAIR_ROLL_ANSWER_KEY } from './rollAnswer.js'
-import { CASTELLAN, LAIR_PLAN_SCHEMA, ORACLE, type LairFields } from './names.js'
+import { CASTELLAN, LAIR_PLAN_SCHEMA, LAIR_SHOW_OUTCOMES_KEY, ORACLE, type LairFields } from './names.js'
 import { LAIR_DICE_SCRIPT, LAIR_TABLE_SCRIPT, LAIR_TURN_SCRIPT } from './scripts.js'
 
 /** @experimental */
@@ -131,6 +131,7 @@ const sanctumBranch = (s: ChainBuilder<LairHead, 'via.turn.channel.sanctum'>) =>
 			C.sessionHistory.v1({
 				scope: $.input.sessionScope,
 				budget: $.contextBudget.available,
+				outcomeNumbers: $.showOutcomes.main,
 				params: slot.params(),
 			}),
 			{ expose: { label: 'Sanctum talk' } },
@@ -143,7 +144,11 @@ const sanctumBranch = (s: ChainBuilder<LairHead, 'via.turn.channel.sanctum'>) =>
 			}),
 		)
 		.query('story', ($) =>
-			C.sessionHistory.v1({ scope: $.input.sessionScope, params: slot.params() }),
+			C.sessionHistory.v1({
+				scope: $.input.sessionScope,
+				outcomeNumbers: $.showOutcomes.main,
+				params: slot.params(),
+			}),
 			{ expose: { label: 'The story so far' } },
 		)
 		/** Its scratchpad, as text (R13) — the key read off the gathered annex view. */
@@ -264,6 +269,7 @@ const narrateBranch = (n: ChainBuilder<LairHead, 'via.narrate'>) =>
 					c.query('read', ($) =>
 						C.sessionHistory.v1({
 							scope: $.input.sessionScope,
+							outcomeNumbers: $.showOutcomes.main,
 							params: slot.params(),
 						}),
 						{ expose: { label: 'Sanctum talk, Narrate pressed there' } },
@@ -273,6 +279,7 @@ const narrateBranch = (n: ChainBuilder<LairHead, 'via.narrate'>) =>
 					c.query('read', ($) =>
 						C.sessionHistory.v1({
 							scope: $.input.sessionScope,
+							outcomeNumbers: $.showOutcomes.main,
 							params: slot.params(),
 						}),
 						{ expose: { label: 'Sanctum talk, while it steers the story' } },
@@ -283,6 +290,7 @@ const narrateBranch = (n: ChainBuilder<LairHead, 'via.narrate'>) =>
 					c.query('read', ($) =>
 						C.sessionHistory.v1({
 							scope: $.input.sessionScope,
+							outcomeNumbers: $.showOutcomes.main,
 							params: slot.params(),
 						}),
 						{ expose: { label: 'Sanctum talk, none crossing' } },
@@ -597,6 +605,7 @@ const plannedHead = (c: ChainBuilder<LairHead, 'via.turn.channel.story.pick.plan
 					.query('talk', ($) =>
 						C.sessionHistory.v1({
 							scope: $.input.sessionScope,
+							outcomeNumbers: $.showOutcomes.main,
 							params: slot.params(),
 						}),
 						{ expose: { label: 'Sanctum talk, for the planner' } },
@@ -708,6 +717,7 @@ const plannedHead = (c: ChainBuilder<LairHead, 'via.turn.channel.story.pick.plan
 					.query('exitProse', ($) =>
 						C.sessionHistory.v1({
 							scope: $.input.sessionScope,
+							outcomeNumbers: $.showOutcomes.main,
 							params: slot.params(),
 						}),
 						{ expose: { label: 'Recent prose, every channel' } },
@@ -1000,12 +1010,18 @@ const storyBranch = (st: ChainBuilder<LairHead, 'via.turn.channel.story'>, w: Wi
 	)
 
 /** The spine up to the ranker: the inlet, the window, the shared reads, the hard gates and the rank. */
-const lairHead = () =>
-	spec(LAIR_REPLY_SPEC_ID, {
-		version: LAIR_REPLY_VERSION,
-		taxonomy: { role: 'primary' },
-	})
-		.inlet('input', C.userMessage.v1(), { suits: [coreEvents.messageRespond] })
+const lairHead = (w: Wiring) =>
+	jsonPart(
+		spec(LAIR_REPLY_SPEC_ID, {
+			version: LAIR_REPLY_VERSION,
+			taxonomy: { role: 'primary' },
+		}).inlet('input', C.userMessage.v1(), { suits: [coreEvents.messageRespond] }),
+		w,
+		'showOutcomes',
+		($) => $.input.fields,
+		LAIR_SHOW_OUTCOMES_KEY,
+		'Show outcomes',
+	)
 		/**
 		 * The window, taken from the step whose prose a person waits on — a
 		 * character turn's line. A config reference is resolved by node key and
@@ -1027,6 +1043,7 @@ const lairHead = () =>
 							C.sessionHistory.v1({
 								scope: $.input.sessionScope,
 								budget: $.contextBudget.available,
+								outcomeNumbers: $.showOutcomes.main,
 								params: slot.params(),
 							}),
 						)
@@ -1226,7 +1243,7 @@ type LairHead = ChainNodes<ReturnType<typeof lairHead>>
 export const lairReplySpec = () => {
 	const w = wiring()
 	return compile(
-		lairHead()
+		lairHead(w)
 			/**
 			 * **Narrate first** (R8): a fire `via: 'narrate'` is the Castellan
 			 * narrating on `main`, whichever composer pressed it. Every other

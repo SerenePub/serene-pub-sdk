@@ -19,6 +19,9 @@
  * 🚧 Provisional with the widget.
  */
 import type { SessionRunStepV1, SessionRunV1 } from '@serene-pub/sdk'
+import { routineLogOutcomeWords } from '../routine-log/index.js'
+
+export { routineLogOutcomeWords } from '../routine-log/index.js'
 
 /** How many runs the widget asks for first. @experimental */
 export const SESSION_RUNS_FIRST = 25
@@ -141,11 +144,18 @@ export function runAgoWords(at: number, now: number): string {
 export interface SessionRunRow {
 	runId: string
 	pipeline: string
-	/** The raw outcome word — rides on `data-outcome`. */
+	/** The raw outcome word — rides on `data-outcome` on a run. */
 	outcome: string
+	/**
+	 * Set on a routine-log line that is not a run (skipped, paused, a note):
+	 * such a row reads its kind's word and sentence, never Stopped, carries no
+	 * `data-outcome` and has no steps; null on a run.
+	 */
+	routineKind: NonNullable<SessionRunV1['routineKind']> | null
 	outcomeWords: string
 	startedBy: string
 	when: string
+	/** How long it took; empty on a routine line. */
 	duration: string
 	tokens: string | null
 	stoppedAt: string | null
@@ -160,20 +170,24 @@ export function sessionRunRows(
 	viewerId: number | null,
 	now: number,
 ): SessionRunRow[] {
-	return runs.map((r) => ({
-		runId: r.runId,
-		pipeline: r.pipeline,
-		outcome: r.outcome,
-		outcomeWords: runOutcomeWords(r.outcome),
-		startedBy: runStartedByWords(r, viewerId),
-		when: runAgoWords(r.endedAt || r.startedAt, now),
-		duration: runDurationWords(r.elapsedMs),
-		tokens: runTokensWords(r.tokens),
-		stoppedAt: runStoppedAtWords(r),
-		preview: r.isPreview,
-		depth: r.depth,
-		promptMessageId: r.promptMessageId,
-	}))
+	return runs.map((r) => {
+		const kind = r.routineKind ?? null
+		return {
+			runId: r.runId,
+			pipeline: r.pipeline,
+			outcome: r.outcome,
+			routineKind: kind,
+			outcomeWords: kind ? routineLogOutcomeWords(kind, r.haltReason) : runOutcomeWords(r.outcome),
+			startedBy: runStartedByWords(r, viewerId),
+			when: runAgoWords(r.endedAt || r.startedAt, now),
+			duration: kind ? '' : runDurationWords(r.elapsedMs),
+			tokens: runTokensWords(r.tokens),
+			stoppedAt: kind ? null : runStoppedAtWords(r),
+			preview: r.isPreview,
+			depth: r.depth,
+			promptMessageId: r.promptMessageId,
+		}
+	})
 }
 
 /** One step as the widget draws it. @experimental */

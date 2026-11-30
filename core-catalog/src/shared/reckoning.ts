@@ -536,24 +536,40 @@ return {
  * story through. `id`, `version` and the duties card's title are the
  * routine's own.
  */
-const reckoningHead = (id: string, version: string, dutiesTitle: string) =>
-	spec(id, {
+const reckoningHead = (id: string, version: string, dutiesTitle: string, w: Wiring, outcomeNumbersFrom?: string) => {
+	/** A routine (D2): the session, where it resides, what its event carried. */
+	const opened = spec(id, {
 		version,
 		taxonomy: { role: 'maintenance' },
-	})
-		/** A routine (D2): the session, where it resides, what its event carried. */
-		.inlet('input', C.routine.v1(), { suits: [coreEvents.roundEnded, coreEvents.turnEnded] })
-		/** Its duties — a switch each, the owner's — at the routine's mode. No model call. */
-		.task('duties', ($) => C.reckoningDuties.v1({ routine: $.input.routine, params: slot.params() }), {
-			expose: { session: true, label: dutiesTitle },
-		})
-		/** What the reckoning reads the story through: the newest lines, and who is seated. */
-		.query('history', ($) => C.sessionHistory.v1({ scope: $.input.sessionScope, params: slot.params() }), {
-			expose: { label: 'The story so far', status: 'Noting what changed' },
-		})
-		.query('cast', ($) => C.sessionCast.v1({ scope: $.input.sessionScope }), {
-			expose: { label: 'Who is seated', status: 'Noting what changed' },
-		})
+	}).inlet('input', C.routine.v1(), { suits: [coreEvents.roundEnded, coreEvents.turnEnded] })
+	const showing = (b: typeof opened, key: string) =>
+		jsonPart(b, w, 'showOutcomes', ($) => $.input.session, 'fields.' + key, 'Show outcomes')
+	/** With no `outcomeNumbersFrom` the step is never added, and nothing reads it. */
+	const head = (outcomeNumbersFrom ? showing(opened, outcomeNumbersFrom) : opened) as unknown as ReturnType<
+		typeof showing
+	>
+	return (
+		head
+			/** Its duties — a switch each, the owner's — at the routine's mode. No model call. */
+			.task('duties', ($) => C.reckoningDuties.v1({ routine: $.input.routine, params: slot.params() }), {
+				expose: { session: true, label: dutiesTitle },
+			})
+			/** What the reckoning reads the story through: the newest lines, and who is seated. */
+			.query(
+				'history',
+				($) =>
+					C.sessionHistory.v1({
+						scope: $.input.sessionScope,
+						...(outcomeNumbersFrom ? { outcomeNumbers: $.showOutcomes.main } : {}),
+						params: slot.params(),
+					}),
+				{ expose: { label: 'The story so far', status: 'Noting what changed' } },
+			)
+			.query('cast', ($) => C.sessionCast.v1({ scope: $.input.sessionScope }), {
+				expose: { label: 'Who is seated', status: 'Noting what changed' },
+			})
+	)
+}
 
 /** The chain the reckoning's branch extends — `reckon.on`, after the head. @internal */
 export type ReckonOn = ChainBuilder<ChainNodes<ReturnType<typeof reckoningHead>>, 'reckon.on'>
@@ -899,6 +915,8 @@ export interface ReckoningRoutineTerms {
 	terms: ReckonTerms
 	/** The duties' author defaults, by duty key (`placesOnMove: false`). */
 	duties?: Readonly<Record<string, boolean>>
+	/** 🚧 The key of the genre's field that carries Show outcomes, wired into the routine's history read. Absent, the read wires nothing. */
+	outcomeNumbersFrom?: string
 }
 
 /** @internal */
@@ -907,7 +925,7 @@ export const reckoningRoutineSpec = (t: ReckoningRoutineTerms) => {
 	/** The writes the declared defaults hold at the review gate — the places held for review. */
 	const review: NodeOn[] = []
 	return compile(
-		reckoningHead(t.id, t.version, t.dutiesTitle)
+		reckoningHead(t.id, t.version, t.dutiesTitle, w, t.outcomeNumbersFrom)
 			.junction('reckon', { on: ($) => $.duties.any }, (j) =>
 				j.when('on', { truthy: true }, (r) => reckonBranch(r, w, review, t.terms)),
 			)

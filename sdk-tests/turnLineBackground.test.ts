@@ -209,7 +209,8 @@ test(
 		}
 		const failed = await mount(dossierWith(names), { error: { message: 'boom' }, content: '' })
 		try {
-			assert.equal(text(failed, 'turn-line.status-text'), 'Last run failed · boom')
+			assert.equal(text(failed, 'turn-line.status-text'), 'Last run failed')
+			assert.equal(failed.query(part('turn-line.status'))?.getAttribute('title'), 'boom')
 		} finally {
 			await failed.unmount()
 		}

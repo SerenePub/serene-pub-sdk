@@ -23,7 +23,7 @@ maps that API onto these parts.
 | Keep data between runs | **storage**: your own files | `permissions.storage` | [Storage](storage.md) |
 | Let a widget save a small value in the session | an **annex field** | `annexFields` | [Storage](storage.md#a-value-a-widget-saves-annex-fields) |
 | Let an admin, or each person, configure your plugin | **settings** | `settings` | [Your first plugin](your-first-plugin.md#declaring-the-plugin) |
-| Offer a different rule for who speaks next | a **turn strategy**, offered as a **swap** | `handlers`, `swaps` | [Your first plugin](your-first-plugin.md#a-turn-strategy-of-your-own) |
+| Offer a different rule for who speaks next | a **turn order option** in a genre you name | `turnOrderOptions` | [Offering a turn order](#offering-a-turn-order) |
 
 Every name on this page is defined in the [vocabulary](vocabulary.md).
 
@@ -143,6 +143,72 @@ and each one builds and tests on its own:
   their own part, and a verdict decided by a comparison rather than by a model.
 - [Battleship](https://github.com/SerenePub/serene-pub-plugin-battleship): hidden state in the
   plugin's own storage, a board widget that stands in for the conversation, and a `page` frame.
+
+## Offering a turn order
+
+A plugin can add a turn order to a genre it does not own, Story for one. Declare it in
+`turnOrderOptions`, one entry for each option. The option is a registration on Turn order asked,
+made with `register()`; it runs a pipeline your package ships.
+
+```ts nocheck a fragment: the turn order function and the rest of the declaration are the package's own
+import { storyGenre } from '@serene-pub/core-catalog'
+import { coreEvents, defineExtension, register } from '@serene-pub/sdk'
+
+// `natural` is a pipeline your package ships (built with turnOrderSpec(), for example),
+// bound to the genre it is offered in.
+export default defineExtension({
+	// …
+	pipelines: [natural],
+	turnOrderOptions: [
+		{
+			genre: storyGenre,
+			option: register(coreEvents.turnOrderAsked, natural, { label: 'Natural hand-off' }),
+		},
+	],
+})
+```
+
+Each entry has two fields:
+
+- `genre`: the genre it is offered in, as the genre value, or its id (`'acme.rp:genre/mystery'`) for one
+  you cannot import. Never your own genre: that one has its options in its defaults.
+- `option`: a registration made with `register(coreEvents.turnOrderAsked, pipeline, { label })`.
+  `register()` also takes `when` and `values`, as everywhere.
+
+The manifest stores each entry as `{ genre: <id>, option }`.
+
+Build and install both refuse (conformance check C42 judges a catalogue's shipped options by the same
+rules) an option that:
+
+- is not a registration, or whose genre is not a genre id;
+- is offered in the package's own genre;
+- names a `core:` genre core does not ship;
+- registers on another event than Turn order asked;
+- marks `default`: a plugin never changes a genre's default;
+- has no `label`: a person reads it, never an id;
+- runs a pipeline the package does not ship, or one locked to another genre than the one named;
+- has a step that uses a connection other than core's `core:oracle/turn-advise` (a plugin never calls
+  a model itself; `modelTurnOrder` pins the allowed one);
+- repeats an option already added to that genre;
+- fails the registration checks every `register()` call faces.
+
+A genre of another package that is not installed is not refused: the install warns the administrator
+and the option is offered once that genre arrives.
+
+Warnings never refuse. The CLI prints them by code:
+
+- `W_AUTO_ADVANCE`: a genre of yours declares no Auto-advance (nothing in its sessions starts by
+  itself; declare `AUTO_ADVANCE_FIELD` from `@serene-pub/core-catalog`); declares it and says nothing
+  of how far it runs (it never fires; pin `autoAdvanceRuns` in the genre's settings, or declare it as
+  a field); or pins `autoAdvanceRuns` while its create pipeline's genre block omits it or states
+  another value (copy the genre's `settings` into the block).
+- `W_PIPELINE_UNNAMED`: a pipeline that offers session settings, with no registration that labels it.
+  The label where you register a pipeline is the only name a package can give it, and it is what the
+  settings card is headed by. Register it with `{ label }`.
+
+A person finds the option in the session's **Turn order** choice, in a group headed by your plugin's
+name. Uninstalling or switching the plugin off clears the choice on sessions that picked it; they run
+the genre's default.
 
 ## Actions
 

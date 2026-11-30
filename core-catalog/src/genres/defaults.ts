@@ -11,7 +11,7 @@
  * Exactly what a session saw before registrations existed — the inlet locks
  * and the companion rule, made explicit: the create pipeline, core's
  * default save on `message-offered`, the reply, the answer form, the turn
- * order on every event it recomputes on, and **every action the genre's own
+ * order options on Turn order asked, and **every action the genre's own
  * pipelines contribute** (the companion rule offered them all, whatever a
  * preset's include list said, because no core preset row ever carried one).
  * Plus, new, the **routines** that replaced Story's and Chat's background
@@ -33,17 +33,17 @@
 import {
 	afterEachRound,
 	coreEvents,
-	eventById,
+	DEFAULT_CHANNEL,
 	everyNRounds,
 	everyNTurns,
 	isTrue,
 	not,
 	onEvent,
 	register,
+	routineGroup,
 	sessionOf,
 	withGenreDefaults,
 	type ConditionDecl,
-	type EventDef,
 	type GenreDecl,
 	type RegistrationDecl,
 	type SessionHostFacts,
@@ -91,7 +91,7 @@ import { answerFormLairSpec } from './lair/answerForm.js'
 import { lairTurnOrder } from './lair/turnOrder.js'
 import { lairBuildRoomSpec } from './lair/buildRoom.js'
 import { lairFileRoomSpec } from './lair/fileRoom.js'
-import { speakMessageSpec } from '../shared/speakMessage.js'
+import { SPEAK_MESSAGE_ACTION_KEYS, speakMessageSpec } from '../shared/speakMessage.js'
 import { lairNudgeSpec } from './lair/nudge.js'
 import { lairRevealSpec } from './lair/reveal.js'
 import { lairRoomAnswerSpec } from './lair/roomAnswer.js'
@@ -127,32 +127,41 @@ const lazy = <T>(build: () => T): (() => T) => {
 
 /**
  * 🚧 The round tick (PLAN-sensible-engine §2.11): Story's and the Lair's, each in its genre defaults. It moves the clock by the session's round worth
- * (`core:query/round-worth@1`); nothing is exposed on it, so there are no values to set here.
+ * (`core:query/round-worth@1`); nothing is exposed on it, so there are no values to set here. The tick moves the clock when `main`'s round ends
+ * (CP9); a genre's own routine or event on another story channel may still move the clock.
  */
-const roundTick = lazy(() => register(coreEvents.roundEnded, roundTickSpec()))
-
-/** 🚧 The scenes routine (owner 2026-11-12): every 2 rounds, no model; its depth is the query's declared default, 2. */
-const sceneBoundaries = lazy(() => register(everyNRounds({ n: 2 }), sceneBoundariesSpec()))
+const roundTick = lazy(() =>
+	register(coreEvents.roundEnded, roundTickSpec(), { when: { on: 'event.lane', equals: DEFAULT_CHANNEL } }),
+)
 
 /**
- * 🚧 The scene summaries routine (owner 2026-11-12, "maybe 6 rounds deep"): every 2 rounds, no model of its own; its
- * depth is the query's declared default, 6. `minAge: 0`: the routine family's default (20 lines after each source)
- * would refuse a six-round-old scene in a two-seat session; the query's `depth` is this routine's age guard.
+ * 🚧 **Scene keeping** (owner RGN6, 2026-11-20; plan §3): the routine group of the scenes routine and the scene
+ * summaries routine, every 2 rounds, one after another — boundaries first, then summaries, on the same rounds. Story,
+ * the Lair and the Dungeon Crawler declare it in their defaults; a preset that drops both routines keeps the group
+ * with nothing in it (RGN2).
  */
-const sceneSummaries = lazy(() => register(everyNRounds({ n: 2 }), sceneSummariesSpec(), { minAge: 0 }))
+const sceneKeeping = lazy(() => routineGroup(everyNRounds({ n: 2 }), { key: 'scene-keeping', label: 'Scene keeping' }))
 
-/** A core event by the id a turn-order handle lists — the declared object, never the string (R30). */
-const eventOf = (id: string): EventDef => {
-	const e = eventById(id)
-	if (!e) throw new Error(`core-catalog: '${id}' is not a declared event`)
-	return e
-}
+/** 🚧 The scenes routine (owner 2026-11-12): every 2 rounds (Scene keeping's cadence), no model; its depth is the query's declared default, 2. */
+const sceneBoundaries = lazy(() => register(sceneKeeping(), sceneBoundariesSpec()))
 
-/** One registration per event a genre's turn-order spec recomputes on (R24): one document, N registrations. */
-const turnOrderRegistrations = (h: TurnOrderHandle): RegistrationDecl[] => {
-	const doc = h.build()
-	return h.events.map((id) => register(eventOf(id), doc))
-}
+/**
+ * 🚧 The scene summaries routine (owner 2026-11-12, "maybe 6 rounds deep"): in Scene keeping, after the scenes
+ * routine, no model of its own; its depth is the query's declared default, 6. `minAge: 0`: the routine family's
+ * default (20 lines after each source) would refuse a six-round-old scene in a two-seat session; the query's `depth`
+ * is this routine's age guard.
+ */
+const sceneSummaries = lazy(() => register(sceneKeeping(), sceneSummariesSpec(), { minAge: 0 }))
+
+/** One registration per turn order option on Turn order asked, never per event: its causes are its `when`. */
+const turnOrderRegistrations = (h: TurnOrderHandle): RegistrationDecl[] =>
+	h.options.map((o) =>
+		register(coreEvents.turnOrderAsked, o.build(), {
+			label: o.label,
+			when: o.when,
+			...(o.default ? { default: true as const } : {}),
+		}),
+	)
 
 /**
  * Every action a pipeline contributes, each registered on its handle — the
@@ -198,7 +207,25 @@ const summaries = (scene: SpecDocument & { readonly actions: Readonly<Record<str
  * pipeline, offered by every genre's defaults — the manual trigger of speech,
  * whatever the session's own *Read aloud* setting says.
  */
-const readAloud = lazy(() => Object.freeze(actionRegistrations(speakMessageSpec())))
+const readAloud = lazy(() => {
+	const doc = speakMessageSpec()
+	return Object.freeze(
+		Object.values(doc.actions)
+			.filter((h) => h.key !== SPEAK_MESSAGE_ACTION_KEYS.readAloudOnSettle)
+			.map((h) => register(h, doc)),
+	)
+})
+
+/**
+ * The automatic **Read aloud**'s registration: core starts the automatic
+ * speech run only for a session whose effective registrations hold it.
+ * Registered by the genres that declare the *Read aloud* setting; a preset or
+ * a session drops it like any registration.
+ */
+const readAloudOnSettle = lazy(() => {
+	const doc = speakMessageSpec()
+	return register(doc.actions[SPEAK_MESSAGE_ACTION_KEYS.readAloudOnSettle]!, doc)
+})
 
 /** What every genre's defaults hold on the session's own events. */
 const spine = (o: { create: SpecDocument; reply: SpecDocument; answerForm: SpecDocument }) => ({
@@ -268,6 +295,8 @@ export const storyRegistrations = lazy(() => {
 		sceneSummaries: sceneSummaries(),
 		/** Read aloud on a message's ⋮ (speech lane D4). */
 		readAloud: readAloud(),
+		/** The automatic Read aloud (the genre declares the *Read aloud* setting). */
+		readAloudOnSettle: readAloudOnSettle(),
 		/** The summaries (R50): world, character, history, Story's summarize-scene. */
 		summaries: summaries(storySummarizeSceneSpec()),
 	})
@@ -298,6 +327,8 @@ export const guideRegistrations = lazy(() =>
 		turnOrder: Object.freeze(turnOrderRegistrations(guideTurnOrder)),
 		/** Read aloud on a message's ⋮ (speech lane D4). */
 		readAloud: readAloud(),
+		/** The automatic Read aloud (the genre declares the *Read aloud* setting). */
+		readAloudOnSettle: readAloudOnSettle(),
 		/** The summaries (R50): world, character, history, the Guide's summarize-scene. */
 		summaries: summaries(guideSummarizeSceneSpec()),
 	}),
@@ -371,6 +402,8 @@ export const lairRegistrations = lazy(() =>
 		fileCurrentRoom: register(onEvent(coreEvents.sceneOpened), lairFileCurrentRoomSpec(), { mode: 'off' }),
 		/** Read aloud on a message's ⋮ (speech lane D4). */
 		readAloud: readAloud(),
+		/** The automatic Read aloud (the genre declares the *Read aloud* setting). */
+		readAloudOnSettle: readAloudOnSettle(),
 		/** The summaries (R50): world, character, history, the Lair's summarize-scene. */
 		summaries: summaries(lairSummarizeSceneSpec()),
 	}),
@@ -455,10 +488,10 @@ export const coreGenres = lazy((): readonly GenreDecl[] => {
 	const all = coreGenreRegistrations()
 	return Object.freeze([
 		withGenreDefaults(chatGenre, { registrations: all[chatGenre.id]!, settings: { tools: [] } }),
-		withGenreDefaults(storyGenre, { registrations: all[storyGenre.id]! }),
+		withGenreDefaults(storyGenre, { registrations: all[storyGenre.id]!, groups: [sceneKeeping()] }),
 		withGenreDefaults(guideGenre, { registrations: all[guideGenre.id]! }),
-		withGenreDefaults(lairGenre, { registrations: all[lairGenre.id]! }),
-		withGenreDefaults(dungeonCrawlerGenre, { registrations: all[dungeonCrawlerGenre.id]! }),
+		withGenreDefaults(lairGenre, { registrations: all[lairGenre.id]!, groups: [sceneKeeping()] }),
+		withGenreDefaults(dungeonCrawlerGenre, { registrations: all[dungeonCrawlerGenre.id]!, groups: [sceneKeeping()] }),
 	])
 })
 

@@ -1181,6 +1181,19 @@ test('story script: calendarDay counts days the way the SDK\'s storyDayIndex doe
 	check(realCalendar, range(1896, 2104)) // incl. 1900, 2000, 2100
 	check(realCalendar, range(-10, 10)) // a negative year span
 	check(ownCalendar, range(-30, 60)) // skipEvery / keepEvery on its own months
+	// One, two and five levels, years -200…400.
+	const wide = range(-200, 400)
+	check(STORY_CALENDAR_PRESETS.find((p) => p.id === 'twelve-months')!.calendar, wide)
+	check({ months: ownCalendar.months, leap: { every: 3, month: 2, skipEvery: 9 } }, wide)
+	check({ months: ownCalendar.months, leap: { every: 2, month: 2, skipEvery: 6, keepEvery: 18, more: [54, 162] } }, wide)
+})
+
+test('story script: addMinutes follows a five-level leap rule', () => {
+	const five = { months: ownCalendar.months, leap: { every: 2, month: 2, skipEvery: 6, keepEvery: 18, more: [54, 162] } }
+	assert.equal(prelude.addMinutes('2-02-30 20:00', 600, five), '2-02-31 06:00') // one level divides: leap
+	assert.equal(prelude.addMinutes('6-02-30 20:00', 600, five), '6-03-01 06:00') // two: not leap
+	assert.equal(prelude.addMinutes('18-02-30 20:00', 600, five), '18-02-31 06:00') // three: leap
+	assert.equal(prelude.addMinutes('54-02-30 20:00', 600, five), '54-03-01 06:00') // four: not leap
 })
 
 test('story script: addMinutes rolls months through the calendar — a leap day, a custom calendar, the fallback', () => {

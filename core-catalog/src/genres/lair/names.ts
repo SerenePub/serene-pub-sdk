@@ -33,6 +33,9 @@ export const CASTELLAN = `envoy:${LAIR_CASTELLAN_KEY}` as const
 /** 🚧 The Oracle, as a participant reference — the mechanics' speaker (D4). @internal */
 export const ORACLE = `envoy:${LAIR_ORACLE_KEY}` as const
 
+/** 🚧 The key of the Lair's Show outcomes field: the one every history read of its pipelines wires `outcomeNumbers` from. @internal */
+export const LAIR_SHOW_OUTCOMES_KEY = 'showDice'
+
 /** The session's fields as the Lair's junctions read them — keyed as the genre declares them. @internal */
 export type LairFields = SessionOf<typeof lairGenre>['fields']
 

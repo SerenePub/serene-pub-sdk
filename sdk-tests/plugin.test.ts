@@ -1834,7 +1834,8 @@ describe('105 · what a frame document cannot mount', () => {
 		// the instance's; a third opinion here would refuse a package mid-move.
 		const r = await cli(['check', join(FIXTURES, 'unified-plugin')])
 		assert.equal(r.code, 0)
-		assert.match(r.out, /compiled cleanly/)
+		assert.doesNotMatch(r.out + r.err, /tally\.html/)
+		assert.doesNotMatch(r.out + r.err, /\[E_/)
 	})
 })
 

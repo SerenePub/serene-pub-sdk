@@ -5,6 +5,7 @@
 
 import { lairGenre } from '../../registry/genres.js'
 import { answerFormSpec } from '../../factories/answerForm.js'
+import { LAIR_SHOW_OUTCOMES_KEY } from './names.js'
 
 /** @internal */
 export const LAIR_ANSWER_FORM_SPEC_ID = 'core:spec/lair-answer-form'
@@ -18,4 +19,7 @@ export const LAIR_ANSWER_FORM_SPEC_ID = 'core:spec/lair-answer-form'
  * the AI portrays the addressee, and `owner` never resolves that way.
  * @internal
  */
-export const answerFormLairSpec = () => answerFormSpec(LAIR_ANSWER_FORM_SPEC_ID, lairGenre)
+export const answerFormLairSpec = () =>
+	answerFormSpec(LAIR_ANSWER_FORM_SPEC_ID, lairGenre, {
+		outcomeNumbersFrom: LAIR_SHOW_OUTCOMES_KEY,
+	})

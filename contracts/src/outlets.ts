@@ -834,7 +834,7 @@ export const proposeSceneCue = pin(
 				 * `person` is: wired from a script's output.
 				 */
 				at: S.json,
-				/** The channel lane `at` is on, any spelling (canonicalised); absent or blank: `main`. */
+				/** The channel lane `at` is on, any spelling (canonicalised); absent or blank: the lane the line `at` is on. */
 				channel: S.text,
 				/** Why, in the model's few words — the chip's reason ("the party left the inn"). */
 				reason: S.text,
@@ -1697,7 +1697,8 @@ export const answerForm = pin(
  * 🚧 Speech (seam S3, 2026-10-28): `meta` is the `SpokenMeta` record
  * `core:oracle/speak@1` publishes, kept in the line's metadata for the swipe
  * (`spoken`) beside the audio part; `replace` swaps the line's earlier spoken
- * audio rather than adding a second part — what re-speaking a line does.
+ * files for the whole new list rather than adding to them — what re-speaking
+ * a line does.
  * @experimental
  */
 export const attachAudio = pin(
@@ -1728,6 +1729,12 @@ export const attachAudio = pin(
 			in: {
 				target: S.rowIds,
 				audio: S.audio,
+				/**
+				 * 🚧 The line's spoken files, in play order — one take. Non-empty,
+				 * it is the take and `audio` is ignored; absent or empty, `audio`
+				 * alone is a one-file take.
+				 */
+				media: S.mediaList,
 				/** 🚧 `SpokenMeta` — absent writes the audio part alone. */
 				meta: S.spokenMeta,
 			},

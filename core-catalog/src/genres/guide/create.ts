@@ -40,6 +40,8 @@ export const createGuideSpec = () =>
 				family: guideGenre.family,
 				description: guideGenre.description,
 				shape: guideGenre.shape,
+				// The genre's pinned settings ride the row (how far Auto-advance runs).
+				settings: guideGenre.settings,
 				events: guideGenre.events as Record<
 					string,
 					{ required?: boolean; open?: boolean }

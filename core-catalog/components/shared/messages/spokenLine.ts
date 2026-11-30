@@ -6,7 +6,7 @@
  * imports no runtime from it.
  */
 import type { CueMap, Inflection, SpokenAs, SpokenMeta, SpokenVoiceFrom } from '@serene-pub/sdk/component'
-import type { MediaStripItem } from './mediaStrip'
+import { mediaSrc, type MediaStripItem } from './mediaStrip'
 
 export type ReadAloudMode = 'off' | 'make' | 'play'
 
@@ -32,12 +32,16 @@ export function spokenOf(metadata: unknown): SpokenMeta | null {
 	if (!as || typeof as !== 'object' || typeof as.voice !== 'string') return null
 	const cueMap: CueMap =
 		s.cueMap && Array.isArray(s.cueMap.spans) ? s.cueMap : { source: 'none', spans: [] }
+	const ids = s.assetIds
+	const assetIds =
+		Array.isArray(ids) && ids.length && ids.every((n) => Number.isInteger(n) && n > 0) ? (ids as number[]) : null
 	return {
 		spokenAs: as,
 		cueMap,
 		inflection: (s.inflection as Inflection | null | undefined) ?? null,
 		template: typeof s.template === 'string' ? s.template : null,
 		at: typeof s.at === 'string' ? s.at : '',
+		...(assetIds ? { assetIds } : {}),
 	}
 }
 
@@ -112,6 +116,10 @@ export interface Playback {
 	currentTime: number
 	duration: number
 	paused: boolean
+	/** The file playing, 0-based, on a playlist element. */
+	playlistIndex?: number
+	/** How many files the playlist holds. */
+	playlistLength?: number
 }
 
 /** The `{ currentTime, duration, paused }` an `audio` event carries; a misshapen detail reads as none. */
@@ -120,7 +128,16 @@ export function playbackOf(detail: unknown): Playback | null {
 	const p = d as Partial<Playback> | null | undefined
 	if (!p || typeof p !== 'object') return null
 	const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0)
-	return { currentTime: num(p.currentTime), duration: num(p.duration), paused: p.paused !== false }
+	const count = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : undefined)
+	const playlistIndex = count(p.playlistIndex)
+	const playlistLength = count(p.playlistLength)
+	return {
+		currentTime: num(p.currentTime),
+		duration: num(p.duration),
+		paused: p.paused !== false,
+		...(playlistIndex !== undefined ? { playlistIndex } : {}),
+		...(playlistLength !== undefined ? { playlistLength } : {}),
+	}
 }
 
 /** `m:ss` for a count of seconds (a negative, NaN or infinite count reads `0:00`). */
@@ -130,27 +147,59 @@ export function formatClock(seconds: number): string {
 }
 
 /**
- * The words of the cue(s) speaking at `seconds` into the audio: the spans whose
- * `[startMs, endMs)` hold the moment (the last span holds its end), their text
- * joined once each. Null when nothing is known there (no map, a gap, older
- * records without cue text).
+ * The words of the cue(s) speaking at `seconds` into file `fileIndex` of the
+ * line: the spans of that file (`assetIndex ?? 0`) whose `[startMs, endMs)` hold
+ * the moment (the file's last span holds its end), their text joined once each.
+ * Null when nothing is known there (no map, a gap, older records without cue text).
  */
-export function cueCaptionAt(cueMap: CueMap, seconds: number): string | null {
-	if (!cueMap.spans.length || !Number.isFinite(seconds) || seconds < 0) return null
+export function cueCaptionAt(cueMap: CueMap, seconds: number, fileIndex = 0): string | null {
+	const spans = cueMap.spans.filter((s) => (s.assetIndex ?? 0) === fileIndex)
+	if (!spans.length || !Number.isFinite(seconds) || seconds < 0) return null
 	const ms = seconds * 1000
-	const lastEnd = Math.max(...cueMap.spans.map((s) => s.endMs))
+	const lastEnd = Math.max(...spans.map((s) => s.endMs))
 	const seen: string[] = []
-	for (const span of cueMap.spans) {
+	for (const span of spans) {
 		const inside = ms >= span.startMs && (ms < span.endMs || (ms === span.endMs && span.endMs === lastEnd))
 		if (inside && span.text && !seen.includes(span.text)) seen.push(span.text)
 	}
 	return seen.length ? seen.join(' ') : null
 }
 
-/** The row's spoken audio: the newest audio file the strip found, else null. */
-export function spokenAudioItem(items: readonly MediaStripItem[]): MediaStripItem | null {
-	for (let i = items.length - 1; i >= 0; i--) if (items[i].kind === 'audio') return items[i]
-	return null
+/**
+ * The row's spoken files in play order: the strip's audio items named by
+ * `spoken.assetIds`; without that list, the newest audio item alone; none when
+ * the row has no audio.
+ */
+export function spokenAudioItems(items: readonly MediaStripItem[], spoken: SpokenMeta | null): MediaStripItem[] {
+	if (spoken?.assetIds?.length) {
+		const out: MediaStripItem[] = []
+		const used = new Set<number>()
+		for (const id of spoken.assetIds) {
+			const audio = items.filter((i) => i.kind === 'audio' && i.assetId === id)
+			const item = audio.find((i) => !used.has(i.partId)) ?? audio[0]
+			if (!item) continue
+			used.add(item.partId)
+			out.push(item)
+		}
+		return out
+	}
+	for (let i = items.length - 1; i >= 0; i--) if (items[i].kind === 'audio') return [items[i]]
+	return []
+}
+
+/** The `playlist` attribute of a line's files (space-joined app URLs) when there are two or more, else null. */
+export function playlistOf(items: readonly MediaStripItem[]): string | null {
+	return items.length > 1 ? items.map((i) => mediaSrc(i.assetId)).join(' ') : null
+}
+
+/** `2 of 3` (1-based) when the line has more than one file, else null. */
+export function fileCountLabel(index: number, length: number): string | null {
+	return length > 1 ? `${index + 1} of ${length}` : null
+}
+
+/** The screen-reader reading of {@link fileCountLabel}: `Part 2 of 3`. */
+export function fileCountSr(index: number, length: number): string {
+	return `Part ${index + 1} of ${length}`
 }
 
 /** A spoken line made within this window counts as arriving now, not as history. */

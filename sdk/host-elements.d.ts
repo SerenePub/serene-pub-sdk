@@ -620,7 +620,7 @@ export interface SpHostElements {
 		slot?: string
 	}
 	/**
-	 * 🚧 A sound player (1.3, O11). `src` is an app media URL (`/media/…`) — never another host, as `img`; `controls` draws the browser's own; `preload` is `none` · `metadata` · `auto`. Name it (`aria-label`). `error` (nothing carried) is the file failing to load. 🚧 `autoplay` (core's alone; speech build 2026-10-28) plays it once it loads, as far as the browser allows — the newest spoken line under Read aloud: Make and play. 🚧 `loadedmetadata`, `play`, `pause`, `ended` and `timeupdate` (1.7; speech polish 2026-10-29) carry `{ currentTime, duration, paused }` — seconds, seconds (0 until known), and whether it is paused; `timeupdate` arrives about four times a second. 🚧 `playing` (1.8; heading audio control 2026-10-29; core's alone) — present, the page plays it; absent after present, the page pauses it. An element that lands without it is left alone, so `autoplay` still plays. A play the browser refuses is answered with a `pause` event. The page plays one sound at a time: another player starting pauses this one, and its `pause` arrives. The element's own `play` / `pause` / `ended` events stay the truth; to start over, draw a fresh element.
+	 * 🚧 A sound player (1.3, O11). `src` is an app media URL (`/media/…`) — never another host, as `img`; `controls` draws the browser's own; `preload` is `none` · `metadata` · `auto`. Name it (`aria-label`). `error` (nothing carried) is the file failing to load. 🚧 `autoplay` (core's alone; speech build 2026-10-28) plays it once it loads, as far as the browser allows — the newest spoken line under Read aloud: Make and play. 🚧 `loadedmetadata`, `play`, `pause`, `ended` and `timeupdate` (1.7; speech polish 2026-10-29) carry `{ currentTime, duration, paused }` — seconds, seconds (0 until known), and whether it is paused; `timeupdate` arrives about four times a second. 🚧 `playing` (1.8; heading audio control 2026-10-29; core's alone) — present, the page plays it; absent after present, the page pauses it. An element that lands without it is left alone, so `autoplay` still plays. A play the browser refuses is answered with a `pause` event. The page plays one sound at a time: another player starting pauses this one, and its `pause` arrives. The element's own `play` / `pause` / `ended` events stay the truth; to start over, draw a fresh element. 🚧 `playlist` (1.10, spoken audio as an ordered list of files) — space-separated app media URLs, each judged as `src`; with it the PAGE owns `src`: it plays the files in order on the same element, moving to the next in its own `ended` handler, skipping one that fails to load, and putting the first back after the last. On a playlist element the events' detail adds `playlistIndex` (0-based) and `playlistLength`, and `pause` · `ended` · `timeupdate` · `loadedmetadata` of a move between files are not delivered, so `ended` arrives once, after the last file; `error` carries `{ playlistIndex, playlistLength }` for the file that failed.
 	 * Events: `error`, `play`, `pause`, `ended`, `timeupdate`, `loadedmetadata`.
 	 */
 	'audio': {
@@ -638,6 +638,7 @@ export interface SpHostElements {
 		'preload'?: SpAttr
 		'autoplay'?: SpAttr
 		'playing'?: SpAttr
+		'playlist'?: SpAttr
 		'class'?: SpAttr
 		slot?: string
 	}
@@ -859,7 +860,7 @@ export interface SpHostElements {
 		slot?: string
 	}
 	/**
-	 * A host-owned searchable select. `input` carries `{ query }` as the person types; `change` carries `{ value }`.
+	 * A host-owned searchable select. `input` carries `{ query }` as the person types; `change` carries `{ value }`. `trigger-label` names the button that opens the list for a screen reader (absent: "Show options for ‹label›" when `label` is set).
 	 * Children: `<sp-option>`.
 	 * Parts: `.sp-combobox`.
 	 * Events: `input`, `change`.
@@ -869,6 +870,7 @@ export interface SpHostElements {
 		'placeholder'?: SpAttr
 		'disabled'?: SpAttr
 		'label'?: SpAttr
+		'trigger-label'?: SpAttr
 		'class'?: SpAttr
 		slot?: string
 	}

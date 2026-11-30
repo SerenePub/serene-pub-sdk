@@ -67,6 +67,9 @@ const _historyNames: Record<keyof typeof history, true> = {
 	firsthandBy: true,
 	firsthandFor: true,
 	messageId: true,
+	// 🚧 2026-11-21 cpl-H2: whether outcome rows read with their numbers, wired
+	// from the genre's own Show outcomes field.
+	outcomeNumbers: true,
 	params: true,
 	scope: true,
 }

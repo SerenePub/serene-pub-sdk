@@ -96,6 +96,11 @@ const SHAPE_AT_VERSION: Record<string, string> = {
 	// (core's alone — receiverRules refuses it from a plugin); the page plays
 	// the element carrying it and pauses it when it goes. Grew only.
 	'1.8': '3a07a997250dfdf017f51f30ff3f8e1cc8835fc2e057328d5dd9279321a537d0',
+	// 1.9 (cpl-D2, 2026-11-20): `sp-combobox` takes `trigger-label`, the name a
+	// screen reader gives the button that opens its list. Grew only.
+	'1.9': '67cd16bbf06ccfefa39d8bcd2f5167ae42d7083a3b9cf45fbe70c3fa9ab16f2b',
+	// 1.10 (2026-11-24): audio playlist
+	'1.10': '9de55228884d435141db45a1e7efbb4b81526e7047f5fa821306c16b8612d3fc',
 }
 
 test('the host-element vocabulary version is pinned to its shape — change the table, bump the version', () => {

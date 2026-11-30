@@ -442,7 +442,7 @@ describe('review fixes', () => {
 			],
 		})
 		const found = declarationFindings({ ns: 'r71o.pkg', genres: [g], widgets: [bus] })
-		assert.deepEqual(found.warnings, [
+		assert.deepEqual(found.warnings.filter((w) => !/declares no Auto-advance/.test(w)), [
 			"r71o.pkg:genre/o layout 'default': 'bus' is placed 2 times, over its maxInstances (1) — readers draw the first 1",
 		])
 		// Placed but never drawn, with no widget declared at all.

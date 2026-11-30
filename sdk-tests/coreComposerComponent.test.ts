@@ -97,6 +97,8 @@ const mountComposer = (settings: Record<string, unknown>, d: ConversationDossier
 		},
 	})
 
+const mainWritingTo = { channel: 'main', label: 'Main' }
+
 const sanctum: Target = { instance: 'messages#sanctum', channel: 'sanctum', label: 'Sanctum' }
 const send = async (view: Awaited<ReturnType<typeof mountComposer>>, value: string) => {
 	await view.dispatch('sp-composer-field', 'input', { value })
@@ -193,14 +195,15 @@ test('the root is the compose block: composer.root with its old messages.compose
 	}
 })
 
-test('a session whose mode is gone is read-only: the banner replaces the field, under the same parts', { timeout: 120_000 }, async () => {
+test('a session whose genre is gone is read-only: the banner replaces the field, under the same parts', { timeout: 120_000 }, async () => {
 	const d = { ...dossier(['main']), readOnly: { genreId: 'gone-genre' } } as unknown as ConversationDossierV1
 	const view = await mountComposer({}, d)
 	try {
 		const banner = view.query(part('composer.read-only'))
 		assert.ok(banner?.matches(part('messages.read-only')))
-		assert.match(banner?.textContent ?? '', /This session is read-only\./)
-		assert.match(banner?.textContent ?? '', /gone-genre/)
+		assert.match(banner?.textContent ?? '', /This session is read-only: its genre is not available \(not installed, or switched off\)\./)
+		assert.match(banner?.textContent ?? '', /resume when the genre is available again/)
+		assert.doesNotMatch(banner?.textContent ?? '', /gone-genre/)
 		assert.equal(view.query(part('messages.composer-field')) === null, true)
 	} finally {
 		await view.unmount()
@@ -213,5 +216,103 @@ test('a viewer in no lane of the channel has no composer', { timeout: 120_000 },
 		assert.equal(view.query(part('composer.root')) === null, true)
 	} finally {
 		await view.unmount()
+	}
+})
+
+const withComposer = (extra: Record<string, unknown>, personas?: Array<{ personaId: number; name: string }>) => {
+	const d = dossier(['main'])
+	d.composer = { ...d.composer!, ...(personas ? { personas } : {}), ...extra } as typeof d.composer
+	return d
+}
+const twoSeats = {
+	seats: [
+		{ seatRef: 'player-seat:4', name: 'Ann' },
+		{ seatRef: 'player-seat:7', name: 'Maren' },
+	],
+	seatRef: 'player-seat:7',
+}
+const placeholderOf = (view: Awaited<ReturnType<typeof mountComposer>>) => {
+	const el = view.query(part('messages.composer-field')) as unknown as { placeholder?: string } | null
+	return (view.query(part('messages.composer-field'))?.getAttribute('placeholder') ?? el?.placeholder ?? '').trim()
+}
+
+test('Write as lists every seat, carded or card-less, and asks write-as by seatRef', { timeout: 120_000 }, async () => {
+	const view = await mountComposer({}, withComposer(twoSeats))
+	try {
+		assert.equal(view.query(part('composer.persona-name'))?.textContent?.trim(), 'Maren')
+		const names = [...view.queryAll(part('composer.persona-option-name'))].map((e) => e.textContent?.trim())
+		assert.deepEqual(names, ['Ann', 'Maren'])
+		const options = [...view.queryAll(part('composer.persona-option'))]
+		assert.equal(options[1]?.getAttribute('aria-current'), 'true')
+		await view.click(part('composer.persona-option'))
+		assert.deepEqual(
+			view.requested.filter((r) => r.kind === 'write-as').map((r) => r.params),
+			[{ seatRef: 'player-seat:4' }],
+		)
+	} finally {
+		await view.unmount()
+	}
+})
+
+test('one seat is a chip with its name, no menu', { timeout: 120_000 }, async () => {
+	const view = await mountComposer(
+		{},
+		withComposer({ seats: [{ seatRef: 'player-seat:7', name: 'Maren' }], seatRef: 'player-seat:7' }),
+	)
+	try {
+		assert.equal(view.query(part('composer.persona-name'))?.textContent?.trim(), 'Maren')
+		assert.equal(view.query(part('composer.persona-menu')) === null, true)
+	} finally {
+		await view.unmount()
+	}
+})
+
+test('with no seats the list comes from personas and asks switch-persona', { timeout: 120_000 }, async () => {
+	const view = await mountComposer(
+		{},
+		withComposer({ personaId: 9 }, [
+			{ personaId: 9, name: 'You' },
+			{ personaId: 10, name: 'Other' },
+		]),
+	)
+	try {
+		const names = [...view.queryAll(part('composer.persona-option-name'))].map((e) => e.textContent?.trim())
+		assert.deepEqual(names, ['You', 'Other'])
+		await view.click(part('composer.persona-option'))
+		assert.deepEqual(
+			view.requested.filter((r) => r.kind === 'switch-persona').map((r) => r.params),
+			[{ personaId: 9 }],
+		)
+		assert.equal(view.requested.some((r) => r.kind === 'write-as'), false)
+	} finally {
+		await view.unmount()
+	}
+})
+
+test('the placeholder names the seat written as', { timeout: 120_000 }, async () => {
+	const view = await mountComposer({}, withComposer(twoSeats))
+	try {
+		assert.equal(placeholderOf(view), 'Write as Maren…')
+	} finally {
+		await view.unmount()
+	}
+})
+
+test('writing to the default channel with no declared label reads Writing to the story; a declared label is unchanged', { timeout: 120_000 }, async () => {
+	const undeclared = dossier(['main', 'sanctum'], sanctum, mainWritingTo)
+	undeclared.composer.channelLabels = { sanctum: 'Sanctum' }
+	const bare = await mountComposer({}, undeclared)
+	try {
+		const note = bare.query('[data-widget-part~="composer.writing-to"]')
+		assert.equal(note?.textContent?.trim(), 'Writing to the story')
+	} finally {
+		await bare.unmount()
+	}
+	const declared = await mountComposer({}, dossier(['main', 'sanctum'], sanctum, mainWritingTo))
+	try {
+		const note = declared.query('[data-widget-part~="composer.writing-to"]')
+		assert.equal(note?.textContent?.trim(), 'Writing to Main')
+	} finally {
+		await declared.unmount()
 	}
 })

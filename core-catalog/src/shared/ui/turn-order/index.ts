@@ -72,9 +72,8 @@ export function readTurnOrderSettings(raw: Record<string, unknown> | undefined):
  * `turnRoundRobin` … `turnAdvise`), and the ones `docs/group-sessions.md`
  * lists under **Strategy**. Copied rather than imported so the widget's
  * bundle does not carry the contracts; a catalogue test holds the two equal.
- * @experimental
  */
-export const TURN_STRATEGY_NAMES: Readonly<Record<string, string>> = Object.freeze({
+const TURN_STRATEGY_NAMES: Readonly<Record<string, string>> = Object.freeze({
 	'core:task/turn-round-robin': 'Round robin',
 	'core:task/turn-user-split': 'Round robin by user',
 	'core:task/turn-random': 'Random',

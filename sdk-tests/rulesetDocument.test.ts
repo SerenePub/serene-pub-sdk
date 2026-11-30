@@ -30,6 +30,7 @@ import {
 	repertoireAddress,
 	reserveAttributeOwner,
 	rulesetDocumentFindings,
+	rulesetDocumentWarnings,
 	rulesetDocumentOf,
 	rulesetDocumentOwnSlots,
 	rulesetDocumentProps,
@@ -155,5 +156,22 @@ describe('ruleset document', () => {
 		assert.equal(bumpRulesetVersion('1.2.3', 'minor'), '1.3.0')
 		assert.equal(bumpRulesetVersion('1.2.3', 'major'), '2.0.0')
 		assert.ok(compareRulesetVersions('1.10.0', '1.9.9') > 0)
+	})
+})
+
+describe('a document exposing a template (G7)', () => {
+	test('is accepted and warns once', () => {
+		const doc = {
+			...rulesetDocumentOf(cat.freeformRuleset),
+			id: MINE,
+			options: { fields: { template: { type: 'enum', label: 'Template', members: [{ key: 'a', label: 'A' }, { key: 'b', label: 'B' }], default: 'a', reach: 'owner' } } },
+		} as unknown as RulesetDocument
+		assert.deepEqual(rulesetDocumentFindings(doc), [])
+		assert.equal(rulesetDocumentWarnings(doc).length, 1)
+		assert.match(rulesetDocumentWarnings(doc)[0]!, new RegExp('^' + MINE.replace(/[.*+?^$()|[\]\\]/g, '\\$&') + '\\.options\\.fields\\.template: '))
+		assert.match(rulesetDocumentWarnings(doc)[0]!, /: named like a template setting; a ruleset's option is a rules choice and never picks a template\. Rename it\.$/)
+		const unstated = { ...doc, options: { fields: { variables: { type: 'enum', label: 'V', members: [{ key: 'a', label: 'A' }], default: 'a' } } } } as unknown as RulesetDocument
+		assert.equal(rulesetDocumentWarnings(unstated).length, 1)
+		assert.deepEqual(rulesetDocumentWarnings('nope'), [])
 	})
 })

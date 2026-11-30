@@ -7,6 +7,7 @@
 import { test, describe } from 'node:test'
 import assert from 'node:assert/strict'
 import { getDefinition } from '@serene-pub/sdk'
+import type { SceneBoundary } from '@serene-pub/contracts'
 import { CORE_SPECS, sceneBoundariesSpec, SCENE_BOUNDARIES_SPEC_ID } from '@serene-pub/core-catalog'
 
 const doc: any = sceneBoundariesSpec()
@@ -49,7 +50,32 @@ describe('the scenes routine spec', () => {
 		assert.deepEqual(place.config.at, ref('boundary.item.at', 'main'))
 		assert.deepEqual(place.config.reason, ref('boundary.item.reason', 'text'))
 		assert.deepEqual(place.config.trigger, ref('boundary.item.trigger', 'text'))
-		assert.equal(place.config.channel, 'main')
+		assert.deepEqual(place.config.channel, ref('boundary.item.lane', 'text'))
+	})
+
+	test("each boundary's lane is read off the item's channel, and every earlier node is still there", () => {
+		for (const k of [
+			'input',
+			'find',
+			'boundary.item.at',
+			'boundary.item.trigger',
+			'boundary.item.reason',
+			'boundary.item.place',
+		])
+			assert.ok(node(k), k)
+		const lane = node('boundary.item.lane')
+		assert.ok(lane, 'the lane part exists')
+		assert.equal(lane.clauseId, 'boundary')
+		assert.equal(lane.definitionId, node('boundary.item.trigger').definitionId)
+		assert.deepEqual(lane.config.params, node('boundary.item.trigger').config.params)
+		const preset = (key: string) =>
+			doc.presets[0].values.find((v: any) => v.nodeKey === key && v.slot === 'params')?.value
+		assert.deepEqual(preset('boundary.item.lane'), { ...preset('boundary.item.trigger'), path: 'channel' })
+	})
+
+	test('a SceneBoundary carries the lane it is on', () => {
+		const b: SceneBoundary = { at: 1, trigger: 't', reason: 'r', channel: 'main' }
+		assert.equal(b.channel, 'main')
 	})
 })
 

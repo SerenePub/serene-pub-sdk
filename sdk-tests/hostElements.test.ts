@@ -42,6 +42,11 @@ test('the vocabulary carries no script, style, iframe, on* attribute or style at
 	}
 })
 
+test('sp-combobox declares trigger-label', () => {
+	assert.ok(SP_HOST_ELEMENTS['sp-combobox'].attributes.includes('trigger-label'))
+	assert.ok(hostAttributeAllowed('sp-combobox', 'trigger-label'))
+})
+
 test('every element takes class, and every sp element is an sp-* element with a doc', () => {
 	for (const [tag, spec] of specs) {
 		assert.ok(spec.attributes.includes('class') || tag === 'br', `${tag} takes no class`)

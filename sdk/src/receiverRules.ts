@@ -51,7 +51,7 @@ const CORE_OWNER = 'core'
 const PRESENCE_GLOBALS: ReadonlySet<string> = new Set(['hidden', 'inert'])
 
 /** Attributes holding a URL: trimmed before they are judged, and written trimmed. */
-const URL_ATTRIBUTES: ReadonlySet<string> = new Set(['href', 'src'])
+const URL_ATTRIBUTES: ReadonlySet<string> = new Set(['href', 'src', 'playlist'])
 
 /** The ends the URL parser strips (C0 controls and space) and the ends `trim` strips (Unicode white space). */
 const URL_EDGES = /^[\u0000- \s]+|[\u0000- \s]+$/g

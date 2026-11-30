@@ -24,7 +24,7 @@ import { LAIR_PROMPT_KEYS } from '../../seed/prompts.js'
 import { SANCTUM_CHANNEL } from '../../registry/genres.js'
 import { bareEntryTypeId, locationEntryType } from '../../registry/entries.js'
 import { applyWiring, heldForReview, jsonPart, modelCall, on, scriptStep, textPart, wiring, type BranchOf, type NodeOn } from '../../shared/calls.js'
-import { CASTELLAN, LAIR_ROOM_DRAFT_SCHEMA } from './names.js'
+import { CASTELLAN, LAIR_ROOM_DRAFT_SCHEMA, LAIR_SHOW_OUTCOMES_KEY } from './names.js'
 import { LAIR_ROOM_SCRIPT } from './scripts.js'
 
 /** @experimental */
@@ -49,11 +49,17 @@ interface Firing {
 export const lairFileCurrentRoomSpec = () => {
 	const w = wiring()
 	const review: NodeOn[] = []
-	const head = spec(LAIR_FILE_CURRENT_ROOM_SPEC_ID, {
-		version: LAIR_FILE_CURRENT_ROOM_VERSION,
-		taxonomy: { role: 'maintenance' },
-	})
-		.inlet('input', C.routine.v1(), { suits: [coreEvents.sceneOpened] })
+	const head = jsonPart(
+		spec(LAIR_FILE_CURRENT_ROOM_SPEC_ID, {
+			version: LAIR_FILE_CURRENT_ROOM_VERSION,
+			taxonomy: { role: 'maintenance' },
+		}).inlet('input', C.routine.v1(), { suits: [coreEvents.sceneOpened] }),
+		w,
+		'showOutcomes',
+		($) => $.input.session,
+		'fields.' + LAIR_SHOW_OUTCOMES_KEY,
+		'Show outcomes',
+	)
 		.query('state', ($) => C.sessionState.v1({ scope: $.input.sessionScope }), {
 			expose: { label: 'Where the party stand', status: 'Filing the room' },
 		})
@@ -66,13 +72,27 @@ export const lairFileCurrentRoomSpec = () => {
 			expose: { label: 'The lorebook', status: 'Filing the room' },
 		})
 		/** The prose a room may be described in (R9): the GM's and the Castellan's, on the story and the Sanctum. */
-		.query('prose', ($) => C.sessionHistory.v1({ scope: $.input.sessionScope, params: slot.params() }), {
-			expose: { label: 'Recent prose, every channel', status: 'Filing the room' },
-		})
+		.query(
+			'prose',
+			($) =>
+				C.sessionHistory.v1({
+					scope: $.input.sessionScope,
+					outcomeNumbers: $.showOutcomes.main,
+					params: slot.params(),
+				}),
+			{ expose: { label: 'Recent prose, every channel', status: 'Filing the room' } },
+		)
 		/** The story's newest rows — the conversation the draft reads. */
-		.query('story', ($) => C.sessionHistory.v1({ scope: $.input.sessionScope, params: slot.params() }), {
-			expose: { label: 'The story so far', status: 'Filing the room' },
-		})
+		.query(
+			'story',
+			($) =>
+				C.sessionHistory.v1({
+					scope: $.input.sessionScope,
+					outcomeNumbers: $.showOutcomes.main,
+					params: slot.params(),
+				}),
+			{ expose: { label: 'The story so far', status: 'Filing the room' } },
+		)
 		.query('cast', ($) => C.sessionCast.v1({ scope: $.input.sessionScope }), {
 			expose: { label: 'Who is seated', status: 'Filing the room' },
 		})

@@ -47,19 +47,14 @@ import {
 	dungeonCrawlerRegistrations,
 } from '@serene-pub/core-catalog'
 
-const TURN_ORDER_NINE = [
-	'cast-changed',
-	'member-added',
-	'member-removed',
-	'message-completed',
-	'message-deleted',
-	'message-edited',
-	'message-hidden',
-	'session-branched',
-	'session-updated',
-]
-const PLANNER_FOUR = ['message-completed', 'message-deleted', 'message-hidden', 'session-branched']
 const ev = (slug: string) => `core:event/${slug}@1`
+/**
+ * Turn controls tc-1d (2026-11-18): a genre's turn order is its options on
+ * Turn order asked, one registration each (their causes are each option's
+ * `when`, `turnOrderAsked.test.ts`). `eventsOf` keeps one pipeline per event,
+ * the last in key order: Story's five end with `-random`.
+ */
+const ASK = ev('turn-order-asked')
 
 /**
  * What every preset of each genre resolved to before registrations (lane 3
@@ -73,11 +68,14 @@ const ev = (slug: string) => `core:event/${slug}@1`
  * Added to every genre's list below by lane V.
  */
 const SPEAK_VERBS = ['core:spec/speak-message#read-aloud', 'core:spec/speak-message#say-it-as']
+/** The automatic Read aloud's registration (sorted between the verbs): the genres that declare the *Read aloud* setting hold it. */
+const READ_ON_SETTLE = 'core:spec/speak-message#read-aloud-on-settle'
+const SPEAK_WITH_SETTLE = [SPEAK_VERBS[0]!, READ_ON_SETTLE, SPEAK_VERBS[1]!]
 
 const TODAY: Record<string, { events: Record<string, string>; actions: string[] }> = {
 	'core:genre/story': {
 		events: {
-			...Object.fromEntries(TURN_ORDER_NINE.map((e) => [ev(e), 'core:spec/story-turn-order'])),
+			[ASK]: 'core:spec/story-turn-order-random',
 			[ev('session-created')]: 'core:spec/story-create',
 			[ev('message-respond')]: 'core:spec/story-respond',
 			[ev('form-addressed')]: 'core:spec/story-answer-form',
@@ -86,7 +84,7 @@ const TODAY: Record<string, { events: Record<string, string>; actions: string[] 
 			[ev('round-ended')]: 'core:spec/round-tick',
 		},
 		actions: [
-			...SPEAK_VERBS,
+			...SPEAK_WITH_SETTLE,
 			'core:spec/story-advance-time#advance-time',
 			'core:spec/story-answer#answer',
 			'core:spec/story-generate-image#generate-image',
@@ -99,7 +97,7 @@ const TODAY: Record<string, { events: Record<string, string>; actions: string[] 
 	},
 	'core:genre/chat': {
 		events: {
-			...Object.fromEntries(TURN_ORDER_NINE.map((e) => [ev(e), 'core:spec/assistant-turn-order'])),
+			[ASK]: 'core:spec/assistant-turn-order',
 			[ev('session-created')]: 'core:spec/assistant-create',
 			[ev('message-respond')]: 'core:spec/assistant-respond',
 			[ev('form-addressed')]: 'core:spec/assistant-answer-form',
@@ -109,13 +107,13 @@ const TODAY: Record<string, { events: Record<string, string>; actions: string[] 
 	},
 	'core:genre/guide': {
 		events: {
-			...Object.fromEntries(TURN_ORDER_NINE.map((e) => [ev(e), 'core:spec/guide-turn-order'])),
+			[ASK]: 'core:spec/guide-turn-order',
 			[ev('session-created')]: 'core:spec/guide-create',
 			[ev('message-respond')]: 'core:spec/guide-respond',
 			[ev('form-addressed')]: 'core:spec/guide-answer-form',
 			[ev('message-offered')]: 'core:spec/save-message',
 		},
-		actions: [...SPEAK_VERBS],
+		actions: [...SPEAK_WITH_SETTLE],
 	},
 	/**
 	 * 🚧 The Lair, rewritten 2026-10-21 (PLAN-lair-build D7): not the 10-19
@@ -126,7 +124,7 @@ const TODAY: Record<string, { events: Record<string, string>; actions: string[] 
 	 */
 	'core:genre/lair': {
 		events: {
-			...Object.fromEntries(PLANNER_FOUR.map((e) => [ev(e), 'core:spec/lair-turn-order'])),
+			[ASK]: 'core:spec/lair-turn-order',
 			[ev('session-created')]: 'core:spec/lair-create',
 			[ev('message-respond')]: 'core:spec/lair-reply',
 			[ev('member-added')]: 'core:spec/lair-welcome',
@@ -145,14 +143,12 @@ const TODAY: Record<string, { events: Record<string, string>; actions: string[] 
 			'core:spec/lair-room-answer#room',
 			'core:spec/lair-trap#trap',
 			'core:spec/lair-whisper#whisper',
-			...SPEAK_VERBS,
+			...SPEAK_WITH_SETTLE,
 		],
 	},
 	'core:genre/dungeon-crawler': {
 		events: {
-			...Object.fromEntries(
-				[...PLANNER_FOUR, 'member-removed', 'annex-changed'].map((e) => [ev(e), 'core:spec/dungeon-crawler-turn-order']),
-			),
+			[ASK]: 'core:spec/dungeon-crawler-turn-order',
 			[ev('session-created')]: 'core:spec/dungeon-crawler-create',
 			[ev('message-respond')]: 'core:spec/dungeon-crawler-respond',
 			[ev('member-added')]: 'core:spec/dungeon-crawler-welcome',
@@ -221,6 +217,16 @@ describe("core's genres on registrations (lane 3)", () => {
 			assert.equal(corePresets().filter((p) => p.genre === g.id && p.default).length, 1, g.id)
 	})
 
+	test('the automatic Read aloud is registered by exactly the genres that declare the Read aloud setting', () => {
+		const settle = 'core:spec/speak-message#read-aloud-on-settle'
+		const holds = (id: string, action: string) =>
+			defaultsOf(genres().find((g) => g.id === id)!).filter((r) => r.trigger.family === 'action' && r.trigger.action === action).length
+		for (const id of ['core:genre/story', 'core:genre/guide', 'core:genre/lair']) assert.equal(holds(id, settle), 1, id)
+		for (const id of ['core:genre/chat', 'core:genre/dungeon-crawler']) assert.equal(holds(id, settle), 0, id)
+		for (const g of genres())
+			for (const verb of SPEAK_VERBS) assert.equal(holds(g.id, verb), 1, `${g.id} ${verb}`)
+	})
+
 	test("parity: under every preset, the events and actions a session sees are today's", () => {
 		/** 🚧 *Words only* (the Lair, D7): no rolls and no rooms — their actions dropped. */
 		const DROPPED: Record<string, readonly string[]> = {
@@ -238,11 +244,14 @@ describe("core's genres on registrations (lane 3)", () => {
 			const dropped = DROPPED[p.slug] ?? []
 			assert.deepEqual(actionsOf(rs), TODAY[p.genre]!.actions.filter((a) => !dropped.includes(a)), `${p.slug}: actions`)
 		}
-		// The seed rows a host on bindings still reads say the same (⏳ to lane 5a).
+		// The seed rows a host on bindings still reads say the same (⏳ to lane 5a) —
+		// on Turn order asked, the genre's default option.
+		const defaultOption = (genreId: string) =>
+			defaultsOf(genres().find((g) => g.id === genreId)!).find((r) => r.trigger.family === 'event' && r.trigger.event === ASK && r.default)!.pipeline
 		for (const seed of corePresetSeeds())
 			assert.deepEqual(
 				Object.fromEntries(Object.entries(seed.bindings).map(([e, b]) => [e, b.spec])),
-				TODAY[seed.genreId]!.events,
+				{ ...TODAY[seed.genreId]!.events, [ASK]: defaultOption(seed.genreId) },
 				seed.seedKey,
 			)
 	})
@@ -260,6 +269,8 @@ describe("core's genres on registrations (lane 3)", () => {
 				assert.equal(onRound[0]!.pipeline, TICK, g.id)
 				// Nothing is exposed on the tick: the registration carries no values.
 				assert.equal((onRound[0] as any).values, undefined, g.id)
+				// Only main's round end moves the clock automatically (CP9).
+				assert.deepEqual((onRound[0] as any).when, { on: 'event.lane', equals: 'main' }, g.id)
 			} else {
 				assert.equal(onRound.length, 0, `${g.id}: nothing on round-ended`)
 				assert.equal(naming.length, 0, `${g.id}: nothing names the spec`)
@@ -352,6 +363,44 @@ describe("core's genres on registrations (lane 3)", () => {
 		for (const p of corePresets().filter((q) => q.genre === 'core:genre/lair')) assert.equal(holds(p.slug), true, p.slug)
 		for (const p of corePresets().filter((q) => ['core:genre/chat', 'core:genre/guide'].includes(q.genre)))
 			assert.equal(holds(p.slug), false, p.slug)
+	})
+
+	test('Scene keeping (owner RGN6, 2026-11-20): Story, the Lair and the crawl put the scenes routine and the scene summaries routine in one routine group, boundaries first; every other routine stays a group of its own; Chat and the Guide declare none', () => {
+		const GROUPED = ['core:genre/story', 'core:genre/lair', 'core:genre/dungeon-crawler']
+		for (const g of genres()) {
+			const groups = genreDefaultsOf(g)?.groups ?? []
+			const routines = defaultsOf(g).filter((r) => r.trigger.family === 'routine')
+			if (GROUPED.includes(g.id)) {
+				assert.equal(groups.length, 1, g.id)
+				const [keeping] = groups
+				assert.equal(keeping!.key, 'scene-keeping', g.id)
+				assert.equal(keeping!.label, 'Scene keeping', g.id)
+				assert.equal(keeping!.cadence.id, 'core:cadence/every-n-rounds@1', g.id)
+				assert.equal((keeping!.cadence.options as { n?: number }).n, 2, g.id)
+				assert.equal(keeping!.run ?? 'sequential', 'sequential', g.id)
+				// Its routines in declared order (`order`, then key): boundaries, then summaries — the keys unchanged.
+				const members = routines.filter((r) => r.group === 'scene-keeping')
+				assert.deepEqual(
+					members.map((r) => r.key).sort(),
+					['every-n-rounds→scene-boundaries', 'every-n-rounds→scene-summaries'],
+					g.id,
+				)
+				for (const r of members) assert.equal(r.order, undefined, `${g.id}: ${r.key} keeps no order of its own`)
+				assert.deepEqual(
+					routines.filter((r) => r.group !== undefined && r.group !== 'scene-keeping').map((r) => r.key),
+					[],
+					`${g.id}: no other routine group`,
+				)
+				assert.deepEqual(
+					SDK.routineGroupFindings(defaultsOf(g), groups, { layer: g.id }).map((f) => f.message),
+					[],
+					g.id,
+				)
+			} else {
+				assert.equal(groups.length, 0, `${g.id}: declares no routine group`)
+				assert.deepEqual(routines.filter((r) => r.group !== undefined).map((r) => r.key), [], g.id)
+			}
+		}
 	})
 
 	test('Story registers no Ask (retired 2026-11-04, owner §0-F), and Answer stays', () => {

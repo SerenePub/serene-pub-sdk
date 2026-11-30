@@ -9,6 +9,8 @@ import {
 	resolveExposure,
 	exposureFindings,
 	templateExposureWarnings,
+	isTemplateSetting,
+	genreWarnings,
 	definitionFindings,
 	settingValueOf,
 	setting,
@@ -165,6 +167,7 @@ describe('R1 · model plumbing is never exposed (ruled 10-12)', () => {
 		assert.match(definitionFindings('test:task/lane1-template@1')[0]!, /ignored/)
 		assert.equal(exposureFindings({ template: { type: 'text', reach: 'owner' } }).length, 0)
 		assert.equal(templateExposureWarnings({ template: { type: 'text', reach: 'owner' } }).length, 1)
+		assert.match(templateExposureWarnings({ template: { type: 'text', reach: 'owner' } })[0]!, /; drop the reach$/)
 		assert.doesNotThrow(() =>
 			genre('lane1:genre/template-exposed', {
 				name: 'T',
@@ -254,5 +257,39 @@ describe('R38 · the value cascade: session · preset · genre · defaults · au
 		assert.deepEqual(p.b, { value: 'genre', scopeKind: 'genre' })
 		assert.deepEqual(p.c, { value: 'session', scopeKind: 'session' })
 		assert.deepEqual(p.d, { value: 'author', scopeKind: 'author' })
+	})
+})
+
+describe('template exposure by default reach and by key (G7)', () => {
+	test('defaultReach owner warns on an unmarked template field, never on reach admin', () => {
+		assert.equal(templateExposureWarnings({ template: { type: 'text' } }).length, 0)
+		assert.equal(templateExposureWarnings({ template: { type: 'text' } }, 'fields', undefined, 'owner').length, 1)
+		assert.equal(templateExposureWarnings({ template: { type: 'text', reach: 'admin' } }, 'fields', undefined, 'owner').length, 0)
+		assert.equal(
+			templateExposureWarnings({ group: { type: 'object', fields: { variables: { type: 'text' } } } }, 'fields', undefined, 'owner').length,
+			1,
+		)
+	})
+
+	test('isTemplateSetting names template, templates and variables, unless sourced from a connection', () => {
+		for (const k of ['template', 'templates', 'variables']) assert.equal(isTemplateSetting(k), true, k)
+		assert.equal(isTemplateSetting('prompt'), false)
+		assert.equal(isTemplateSetting('template', { from: 'connection.models' }), false)
+	})
+
+	test('a genre field exposing a template is accepted and warns once', () => {
+		const make = (id: string, field: Record<string, unknown> | undefined) =>
+			genre(id, { name: 'T', family: 'x', shape: field ? { fields: { template: field as never } } : undefined } as never)
+		const owner = make('g5:genre/tpl-owner', { type: 'text', reach: 'owner' })
+		const unmarked = make('g5:genre/tpl-unmarked', { type: 'text' })
+		const admin = make('g5:genre/tpl-admin', { type: 'text', reach: 'admin' })
+		const exposed = (g: Parameters<typeof genreWarnings>[0]) =>
+			genreWarnings(g).filter((w) => w.includes('exposes a context or variable template'))
+		assert.equal(exposed(owner).length, 1)
+		assert.match(exposed(owner)[0]!, /^g5:genre\/tpl-owner\.shape\.fields\.template exposes a context or variable template/)
+		assert.match(exposed(owner)[0]!, /; say reach: 'admin'$/)
+		assert.match(exposed(unmarked)[0]!, /; say reach: 'admin'$/)
+		assert.equal(exposed(unmarked).length, 1)
+		assert.equal(exposed(admin).length, 0)
 	})
 })

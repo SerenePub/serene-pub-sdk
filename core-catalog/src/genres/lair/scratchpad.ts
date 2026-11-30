@@ -19,8 +19,8 @@ import * as C from '@serene-pub/contracts'
 import { LAIR_PROMPT_KEYS } from '../../seed/prompts.js'
 import { CASTELLAN_SCRATCHPAD_KEY } from '../../shared/annexField.js'
 import { SANCTUM_CHANNEL } from '../../registry/genres.js'
-import { applyWiring, modelCall, on, textPart, wiring } from '../../shared/calls.js'
-import { CASTELLAN, LAIR_SCRATCHPAD_SCHEMA } from './names.js'
+import { applyWiring, jsonPart, modelCall, on, textPart, wiring } from '../../shared/calls.js'
+import { CASTELLAN, LAIR_SCRATCHPAD_SCHEMA, LAIR_SHOW_OUTCOMES_KEY } from './names.js'
 
 /** @experimental */
 export const LAIR_SCRATCHPAD_SPEC_ID = 'core:spec/lair-scratchpad'
@@ -33,12 +33,19 @@ const SCRATCHPAD_EXCHANGE_ROWS = 4
 /** @experimental */
 export const lairScratchpadSpec = () => {
 	const w = wiring()
-	const head = spec(LAIR_SCRATCHPAD_SPEC_ID, {
-		version: LAIR_SCRATCHPAD_VERSION,
-		taxonomy: { role: 'maintenance' },
-	})
-		/** A routine (D2): the session, and the line whose landing it listened for. */
-		.inlet('input', C.routine.v1(), { suits: [coreEvents.messageCompleted] })
+	const head = jsonPart(
+		spec(LAIR_SCRATCHPAD_SPEC_ID, {
+			version: LAIR_SCRATCHPAD_VERSION,
+			taxonomy: { role: 'maintenance' },
+		})
+			/** A routine (D2): the session, and the line whose landing it listened for. */
+			.inlet('input', C.routine.v1(), { suits: [coreEvents.messageCompleted] }),
+		w,
+		'showOutcomes',
+		($) => $.input.session,
+		'fields.' + LAIR_SHOW_OUTCOMES_KEY,
+		'Show outcomes',
+	)
 		/** The Castellan's own view of the annex: its notes as they stand. */
 		.query('annex', ($) =>
 			C.sessionAnnex.v1({
@@ -50,9 +57,16 @@ export const lairScratchpadSpec = () => {
 			{ expose: { label: "The Castellan's notes", status: 'The Castellan takes notes' } },
 		)
 		/** The exchange just had: the Sanctum's newest rows, its reply included. */
-		.query('talk', ($) => C.sessionHistory.v1({ scope: $.input.sessionScope, params: slot.params() }), {
-			expose: { label: 'The Sanctum exchange just had', status: 'The Castellan takes notes' },
-		})
+		.query(
+			'talk',
+			($) =>
+				C.sessionHistory.v1({
+					scope: $.input.sessionScope,
+					outcomeNumbers: $.showOutcomes.main,
+					params: slot.params(),
+				}),
+			{ expose: { label: 'The Sanctum exchange just had', status: 'The Castellan takes notes' } },
+		)
 		.query('cast', ($) => C.sessionCast.v1({ scope: $.input.sessionScope }), {
 			expose: { label: 'Who is seated', status: 'The Castellan takes notes' },
 		})

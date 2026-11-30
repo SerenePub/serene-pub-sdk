@@ -143,7 +143,7 @@ export function chronicleClockFromDraft(
 	const day = read(draft.day)
 	const hour = read(draft.hour)
 	const minute = read(draft.minute)
-	if (year === null) return { problem: 'Give the clock a year.' }
+	if (year === null) return { problem: 'A date needs a year.' }
 	if ([year, month, day, hour, minute].includes('bad'))
 		return { problem: 'Write each part as a whole number.' }
 	if (day !== null && month === null) return { problem: 'A day needs a month.' }

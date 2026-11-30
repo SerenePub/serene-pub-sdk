@@ -81,7 +81,8 @@ test('it is not optional — an empty book and a failed read must not be one val
 
 test('six parameters, and the ceiling is declared as well as enforced', () => {
 	const schema = decl().slots.params.schema
-	assert.deepEqual(Object.keys(schema).sort(), ['entryTypes', 'knownToSpeaker', 'limit', 'name', 'speakerInCast', 'withLinks'])
+	// (cm-1-w4: `speakerMemory` added)
+	assert.deepEqual(Object.keys(schema).sort(), ['entryTypes', 'knownToSpeaker', 'limit', 'name', 'speakerInCast', 'speakerMemory', 'withLinks'])
 
 	// On unless a spec switches it off: the listing leaves out what the speaker does not know.
 	assert.equal(schema.knownToSpeaker.type, 'boolean')

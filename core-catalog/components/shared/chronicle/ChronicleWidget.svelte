@@ -209,7 +209,12 @@
 
 	/** Set the clock to the form's date (Set the clock, or Enter in a field). */
 	async function submitMove() {
-		const read = chronicleClockFromDraft(draft)
+		// A part not drawn stays in the draft but is not read.
+		const read = chronicleClockFromDraft({
+			...draft,
+			day: draft.month.trim() === "" ? "" : draft.day,
+			minute: draft.hour.trim() === "" ? "" : draft.minute
+		})
 		if (read.problem !== undefined) {
 			formProblem = t(read.problem)
 			return
@@ -400,22 +405,42 @@
 						>
 							<div data-widget-part="chronicle.fields">
 								{#each FIELDS as f (f.key)}
-									<label data-widget-part="chronicle.field">
-										<span data-widget-part="chronicle.field-label label">{t(f.label)}</span>
-										<input
-											type="text"
-											data-widget-part="chronicle.field-input"
-											name={f.key}
-											value={draft[f.key]}
-											oninput={(e) => (draft = { ...draft, [f.key]: e.currentTarget.value })}
-											onkeydown={(e) => {
-												if (e.key === "Enter") {
-													e.preventDefault()
-													void submitMove()
-												}
-											}}
-										/>
-									</label>
+									{#if (f.key !== "day" || draft.month.trim() !== "") && (f.key !== "minute" || draft.hour.trim() !== "")}
+										{#if f.key === "month" && answer?.clock.months?.length}
+											<!-- The combobox draws its own label. -->
+											<div data-widget-part="chronicle.field">
+												<sp-combobox
+													data-widget-part="chronicle.field-input"
+													label={t(f.label)}
+													trigger-label={t("Choose a month")}
+													value={draft.month}
+													onchange={(e: CustomEvent<{ value: string }>) => (draft = { ...draft, month: e.detail.value })}
+												>
+													<sp-option value="">{t("No month")}</sp-option>
+													{#each answer.clock.months as monthName, i (i)}
+														<sp-option value={String(i + 1)}>{monthName}</sp-option>
+													{/each}
+												</sp-combobox>
+											</div>
+										{:else}
+											<label data-widget-part="chronicle.field">
+												<span data-widget-part="chronicle.field-label label">{t(f.label)}</span>
+												<input
+													type="number"
+													data-widget-part="chronicle.field-input"
+													name={f.key}
+													value={draft[f.key]}
+													oninput={(e) => (draft = { ...draft, [f.key]: e.currentTarget.value })}
+													onkeydown={(e) => {
+														if (e.key === "Enter") {
+															e.preventDefault()
+															void submitMove()
+														}
+													}}
+												/>
+											</label>
+										{/if}
+									{/if}
 								{/each}
 							</div>
 							{#if formProblem}

@@ -21,6 +21,7 @@
 import { slotOwner, type SlotId } from './attributes.js'
 import type { I18n } from './i18n.js'
 import { finding, RULESET_ID_PATTERN } from './repertoires.js'
+import { rulesetOptionWarnings } from './exposure.js'
 import { declaresSections, rulesetAttributeSlots, type RulesetAttributeDecl } from './rulesetSections.js'
 import { parseFunctionId, type FunctionRef } from './functions.js'
 import {
@@ -116,6 +117,22 @@ export function rulesetDocumentFindings(doc: unknown): string[] {
 	out.push(...rulesetFindings(String(d.id), rulesetDocumentProps(d as RulesetDocument)))
 	out.push(...upgradeChainFindings(d))
 	return out
+}
+
+/**
+ * 🚧 The template-like names in a document's `options.fields` — each a warning,
+ * never a refusal, for a field named `template`, `templates` or `variables`,
+ * whatever its reach. A ruleset's option is a rules choice: core draws each
+ * enum option on a session's _Rules options_ whatever its reach, and its
+ * value lays conventions, never a template. `[]` for a document that is not
+ * an object.
+ * @experimental
+ * @ruling G7
+ */
+export function rulesetDocumentWarnings(doc: unknown): string[] {
+	if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return []
+	const d = doc as Partial<RulesetDocument>
+	return rulesetOptionWarnings(d.options?.fields, `${String(d.id)}.options.fields`)
 }
 
 const UPGRADE_SLOT_ID = /^[a-z0-9]+(?:[.-][a-z0-9]+)*:slot\/[a-z0-9]+(?:-[a-z0-9]+)*@\d+$/

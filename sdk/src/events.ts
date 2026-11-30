@@ -62,6 +62,16 @@ export interface EventDef {
 	 */
 	declaredRoot?: true
 	/**
+	 * 🚧 **One registration runs** on this event: of the registrations a session's
+	 * effective list holds on it, the host runs exactly one — the session's choice,
+	 * else the one marked `default` (`RegistrationDecl.default`). Each registration
+	 * is one option a session's owner may pick, named by its `label`. Absent: every
+	 * registration on the event runs, in `order`.
+	 * ⚠ Not a lock: a preset adds and drops options as on any event.
+	 * @ruling programme 2.3, TC2 (owner 2026-11-18)
+	 */
+	runsOne?: true
+	/**
 	 * The shape of what a listener receives. A shape id,
 	 * on the same terms as a port's: `pipeline_event_registry.payload_shape`
 	 * projects it, and the field-by-field account lives on the payload
@@ -124,6 +134,10 @@ export function defineEvent(def: Omit<EventDef, 'id' | 'ownerPluginId'>): EventD
 	if (def.carries !== undefined && (!Array.isArray(def.carries) || def.carries.some((k) => typeof k !== 'string' || !k)))
 		throw new Error(
 			`event '${def.slug}' declares carries that are not entity kinds — a list such as ['session', 'message']`,
+		)
+	if (def.runsOne !== undefined && def.runsOne !== true)
+		throw new Error(
+			`event '${def.slug}' declares runsOne as ${JSON.stringify(def.runsOne)} — it is true, or left out`,
 		)
 	if (def.declaredRoot && def.causedBy?.length) {
 		throw new Error(
@@ -1002,7 +1016,7 @@ export const CORE_EVENTS = {
 		description:
 			"A scene's summary was saved into the lorebook — the stretch it was written from is part of the record now. The payload names the scene, its entry and the messages it was written from.",
 	}),
-	/** 🚧 Raised by `settleThrough` when the session's settle line moves. */
+	/** 🚧 Raised by `settleThrough` once per story lane whose settle line moved. */
 	historySettled: defineEvent({
 		slug: 'history-settled',
 		name: { en: 'History settled' },
@@ -1013,7 +1027,7 @@ export const CORE_EVENTS = {
 		affectsUser: false,
 		payload: S.sessionChange,
 		description:
-			"The session's settle line moved: Back no longer reaches the message the payload names or anything before it.",
+			"A story lane's settle line moved: Back no longer reaches the message the payload names, or any earlier line on that lane. The payload's lane names the story lane (absent: main, which also carries every line on no story channel); a write that moves several lanes raises one event per lane.",
 	}),
 	/**
 	 * 🚧 A **rest was taken** under the session's rules (lane G3, 2026-10-23;
@@ -1276,6 +1290,40 @@ export const CORE_EVENTS = {
 		affectsUser: false,
 		description: 'A declared cadence elapsed. Payload: cadence, scheduledFor, scope.',
 	}),
+
+	// ── Turn order ───────────────────────────────────────────────────────────
+
+	/**
+	 * 🚧 Something that can change whose turn it is happened. The host raises it
+	 * after each event that can change whose turn it is; the payload carries the
+	 * session, the causing event and its `EventCause`.
+	 *
+	 * One registration runs (`runsOne`): the session's choice, else the
+	 * registration marked `default`. Each registration is a whole turn-order
+	 * pipeline that ends in `core:outlet/set-turn-order@1`.
+	 *
+	 * A genre with no registration here keeps its per-event turn-order
+	 * registrations, and the ask runs nothing. Payload
+	 * `core:shape/turn-order-asked@1` (`TurnOrderAskedPayload`).
+	 *
+	 * ⚠ Not `turn-order-changed` — that is the fact after the write, core-internal.
+	 * An action, like `message-deletion-asked`: a request, not a write's
+	 * consequence.
+	 * @ruling programme 2.3, TC1, TC2, TN1 (owner 2026-11-18)
+	 */
+	turnOrderAsked: defineEvent({
+		slug: 'turn-order-asked',
+		declaredRoot: true,
+		name: { en: 'Turn order asked' },
+		version: 1,
+		family: 'action',
+		carries: ['session'],
+		affectsUser: true,
+		runsOne: true,
+		payload: S.turnOrderAsked,
+		description:
+			"Something that can change whose turn it is happened — the one turn order option the session runs answers it and prepares the turns. The payload carries the session, the event that caused the ask and that event's cause.",
+	}),
 } as const
 
 /**
@@ -1439,7 +1487,7 @@ export interface SessionChangePayload {
 	round?: number
 	/** 🚧 `turn-ended`: whose turn ended, as a participant reference; null for narration. */
 	speaker?: string | null
-	/** 🚧 `turn-ended` · `round-ended`: the lane the turn was taken on — a canonical channel string (`main`, `main:2`, `sanctum`) (R51). */
+	/** 🚧 `turn-ended` · `round-ended`: the lane the turn was taken on — a canonical channel string (`main`, `main:2`, `sanctum`) (R51). `history-settled`: the story lane whose settle line moved; absent: `main`. */
 	lane?: string
 	/**
 	 * 🚧 `turn-ended`: how many turns each speaker has taken this round, this
@@ -1449,8 +1497,6 @@ export interface SessionChangePayload {
 	turnsBy?: Record<string, number>
 	/** 🚧 `round-ended`: who spoke in the round, in order of first turn — `narrator` for the pipeline's own voice (R52). */
 	speakers?: string[]
-	/** 🚧 `turn-ended`, when the genre declares `shape.turnSeatChanges: true`: the seats added, removed or changed since the previous turn of this lane; empty when none. */
-	turnSeatChanges?: TurnSeatChange[]
 	/** 🚧 `scene-opened` · `scene-closed`: the scene. */
 	sceneId?: number
 	/** 🚧 `story-clock-moved`: where the story clock stood and where it stands now (`StoryTime`). */
@@ -1459,28 +1505,8 @@ export interface SessionChangePayload {
 	entryId?: number
 	/** 🚧 `scene-summary-applied`: the messages it was written from — min and max of its `sources`. */
 	loreSources?: { fromMessageId: number; throughMessageId: number }
-	/** 🚧 `history-settled`: where the line stood before (`messageId` is where it stands now); null when unset. */
+	/** 🚧 `history-settled`: where that lane's line stood before (`messageId` is where it stands now); null when unset. */
 	previousSettledMessageId?: number | null
-}
-
-/**
- * 🚧 One seat that changed since the previous turn of its lane, as `turn-ended` carries it in
- * `turnSeatChanges` when the session's genre declares `shape.turnSeatChanges: true` (owner 2026-11-09).
- * The host builds it from the seat writer's announcements (`member-added`, `member-removed`,
- * `cast-changed`), netted per seat: a seat that joined and left inside the turn is absent.
- * ⚠ Not `CastChangePayload` (one event as it happened), and not the host's own `SeatChange`
- * (what one seat-writer call did).
- * @experimental
- */
-export interface TurnSeatChange {
-	/** The seat as a participant reference in member form (`seated-member:<id>`, `player-seat:<id>`): pass it on, never parse it. */
-	ref: string
-	/** Which kind of seat it is: a character seat or a player seat. */
-	seatKind: 'character' | 'player'
-	/** The cast member in the seat; null when the seat names none. */
-	castMemberId: number | null
-	/** `added`: the seat joined; `removed`: it left; `changed`: it stayed but was switched on or off, or who portrays it moved (a reorder is not a change). */
-	change: 'added' | 'removed' | 'changed'
 }
 
 /**
@@ -1615,6 +1641,23 @@ export interface RulesetConversionPayload {
 		/** Slot id → the default inserted for it. */
 		added: Record<string, unknown>
 	}
+}
+
+/**
+ * 🚧 The payload of `core:event/turn-order-asked@1`
+ * (`core:shape/turn-order-asked@1`): something that can change whose turn it
+ * is happened, and the one registration the session runs on the ask answers
+ * it (programme 2.3, TC2, owner 2026-11-18).
+ * @experimental
+ */
+export interface TurnOrderAskedPayload {
+	sessionId: number
+	/** When, as epoch milliseconds. */
+	at: number
+	/** The id of the event that raised the ask — `core:event/message-created@1`. Never `event`, which in other payloads is the payload's own event. */
+	asked: string
+	/** That event's cause. */
+	cause?: EventCause
 }
 
 /**

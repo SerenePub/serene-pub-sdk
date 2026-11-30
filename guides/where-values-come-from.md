@@ -112,11 +112,12 @@ call that acts for no one (a lifecycle callback) starts at the administrator's v
 
 **The turn order.** No layers. It is stored in the session, written by
 `core:outlet/set-turn-order@1`, and read as it is: no layer recomputes it when it is read.
-The genre's turn-order pipeline rewrites it. A `turnOrderSpec()` document recomputes the order
-each time one of the events it is registered on happens: `TURN_ORDER_EVENTS` (a message
-completed, edited, deleted or hidden, a member added or removed, the cast changed, the session
-updated or branched), plus `annex-changed` when the genre registers it there too. A turn strategy
-sees the turn candidates and the messages, never the annex, so registering it on `annex-changed`
+The genre's turn order option rewrites it. A `turnOrderSpec()` document (or one of its builders,
+such as `roundRobinTurnOrder`) is registered on Turn order asked, and recomputes the order each
+time one of the events in its registration's `when` happens: `{ on: 'event.asked', in: [...] }`
+(a message completed, edited, deleted or hidden, a member added or removed, the cast changed,
+the session updated or branched), plus `annex-changed` when the genre lists it there too. A turn
+strategy sees the turn candidates and the messages, never the annex, so listing `annex-changed`
 makes an annex write recompute the order without the strategy reading the annex.
 
 Two things that are easy to miss:

@@ -719,6 +719,20 @@ export interface RunOptions {
 	 */
 	cancelSignal?: () => { by: string; reason: string } | undefined
 	/**
+	 * 🚧 Promises the host hands this run: every write-class outlet of the run
+	 * (`effects: 'write'`) waits, before it starts, until every promise given has
+	 * settled — resolved or rejected. Reads, prompts and model calls do not wait.
+	 * A rejected promise opens the gate as a resolved one does: the earlier run's
+	 * failure is its own, and this run proceeds. The wait is not execution, so no
+	 * timeout clock runs on it. The executor never inspects what the promises
+	 * stand for; the host decides when each settles. A Stop (`cancelSignal`) is
+	 * read when the gate opens: a run stopped while waiting ends `cancelled`
+	 * once released, and writes nothing. Absent or empty: no wait.
+	 * @experimental
+	 * @ruling RG3, RN1
+	 */
+	writeAfter?: readonly Promise<unknown>[]
+	/**
 	 * Compact a receipt that halts before any effectful node: trigger, spec version,
 	 * halt node/reason and elapsed, with no payloads and no node rows.
 	 *
@@ -2311,7 +2325,8 @@ export async function run(doc: SpecDocument, opts: RunOptions): Promise<Receipt>
 	 *
 	 * A chain waits on lower-numbered chains only, so no wait is ever a
 	 * cycle. The wait sits before the node starts, so it is waiting, never
-	 * execution: no timeout clock runs on it.
+	 * execution: no timeout clock runs on it. A run's root level starts with
+	 * the host's `writeAfter` promises in its gate.
 	 * @ruling 01 §4, W1b (owner 2026-09-23), F36
 	 */
 	type WriteGate = readonly Promise<unknown>[]
@@ -2649,7 +2664,13 @@ export async function run(doc: SpecDocument, opts: RunOptions): Promise<Receipt>
 	/** Set when the run ended by throwing; rethrown after the run-end hook. */
 	let thrown: { error: unknown } | undefined
 	try {
-		const outcome = await runLevel({ clauseId: undefined, chain: undefined }, values)
+		const rootGate: WriteGate = (opts.writeAfter ?? []).map((p) =>
+			Promise.resolve(p).then(
+				() => undefined,
+				() => undefined,
+			),
+		)
+		const outcome = await runLevel({ clauseId: undefined, chain: undefined }, values, undefined, undefined, undefined, rootGate)
 		if (outcome.kind === 'halt') {
 			receipt.outcome = 'halt'
 			receipt.haltReason = outcome.reason

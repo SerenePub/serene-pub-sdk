@@ -359,6 +359,16 @@ export const sessionHistory = pin(
 				 * @experimental
 				 */
 				firsthandBy: S.text,
+				/**
+				 * 🚧 **Outcome numbers** — wired, the genre's own Show outcomes
+				 * field: `false` reads each outcome row as its result in words
+				 * with no number (`metadata.diceWords`, stamped on every
+				 * outcome row); anything else reads rows as written. Unwired:
+				 * ⏳ the host reads the session's `showDice` field for that
+				 * read (to retire with 0.7). Each read's own wiring decides.
+				 * The rows themselves are never changed.
+				 */
+				outcomeNumbers: S.json,
 			},
 			out: {
 				/**
@@ -709,6 +719,24 @@ const speakerInCastParam = (description: string) => ({
 	description,
 })
 
+/**
+ * 🚧 ★ (cm-1-w4, 2026-11-19; name and label provisional) The `speakerMemory`
+ * param, declared on every read that declares `speakerInCast`, right after it
+ * (and on the two relationship nodes, which carry no `speakerInCast`):
+ * the same boolean, default on; only the sentence under it fits the read. On, a
+ * speaking character whose cast version has a Memory reads as of it (its
+ * *Remembers as of* line and date, and nothing before its *Nothing before*).
+ * Off, the speaker reads as the session does. A lorebook with its Timeline off
+ * has no Memory to apply, and a turn no single character speaks, such as the
+ * narrator's, reads everything: off or on, no effect there.
+ */
+const speakerMemoryParam = (description: string) => ({
+	type: 'boolean' as const,
+	default: true,
+	label: { en: 'Read as the speaker remembers' },
+	description,
+})
+
 /** @public */
 export const lorebookTriggers = pin(
 	describeQueryDefinition({
@@ -888,6 +916,9 @@ export const lorebookTriggers = pin(
 					 */
 					speakerInCast: speakerInCastParam(
 						'Shows a history day the speaking character missed part of as the summaries of the scenes whose cast lists it, and leaves out one it was in none of, among the entries these keywords bring in, and does nothing on a turn no single character speaks, such as the narrator’s.',
+					),
+					speakerMemory: speakerMemoryParam(
+						'A speaking character with a Memory reads the entries these keywords bring in as of its Memory: its line and date, and nothing before its *Nothing before*.',
 					),
 				},
 			},
@@ -1123,6 +1154,9 @@ const loreSlots = (band: { label: string; noun: string }, defaults: { share: num
 			speakerInCast: speakerInCastParam(
 				'Shows a history day the speaking character missed part of as the summaries of the scenes whose cast lists it, and leaves out one it was in none of, among the entries this lane reads, and does nothing on a turn no single character speaks, such as the narrator’s.',
 			),
+			speakerMemory: speakerMemoryParam(
+				'A speaking character with a Memory reads the entries this lane reads as of its Memory: its line and date, and nothing before its *Nothing before*.',
+			),
 		},
 	},
 })
@@ -1252,9 +1286,7 @@ export const characterLore = pin(
  * day, if the speaker is in the stored cast (`scene_characters`, role
  * participant) of every scene of this session compiled into it, the day's own
  * text; if it misses any, the summaries of the scenes whose cast lists it, in
- * story order, under the day's date, at most twice the day's own text in
- * length (longer, and the day keeps them from its start and drops from the
- * end; the first scene's summary is always whole). A day it is in none of, or
+ * story order, under the day's date, every one of them. A day it is in none of, or
  * whose kept scenes have no summary, is left out of the read itself. The host's
  * lore read judges it, so it holds however the day is found. A day with none
  * of this session's scenes is untouched. The speaker is the character the
@@ -1432,16 +1464,21 @@ export interface SceneBoundary {
 	trigger: string
 	/** What the boundary trigger says, as the chip and the divider say it ("the day changed"). */
 	reason: string
+	/** 🚧 The story lane the line is on (`main`, or a story channel's slug). */
+	channel: string
 }
 
 /**
  * 🚧 **Where scenes begin** — the scenes routine's code-only look back over
- * the session's `main` channel (every name here is provisional).
+ * each of the session's story lanes (every name here is provisional): `main`,
+ * and each channel the genre declares with `lore: 'story'`, each with its own
+ * rounds, anchor, open scene and boundary triggers.
  *
- * It walks the channel's standing lines up to the newest line that is at least
+ * It walks a lane's standing lines up to the newest line that is at least
  * `depth` rounds old (a round as the turn order counts it), evaluates the
  * session's enabled boundary triggers line by line, and returns
- * `SceneBoundary[]` in line order on `main`. **A query writes nothing.**
+ * `SceneBoundary[]` with `main`'s first, then each other lane's, each in line
+ * order. **A query writes nothing.**
  *
  * Where the walk starts is derived, never stored: after the latest of the
  * channel's latest scene boundary, its latest decided or offered scene cue, and
@@ -1561,6 +1598,8 @@ export const sceneSummaryDue = pin(
  * as (`scope`); a run that speaks as nobody, or a card in no seat, reads
  * everything. `false` turns it off for this node.
  *
+ * It reads the story channel named by `channel` (`main` when absent).
+ *
  * It returns data, never rendered text: `core:task/assemble@2` decides which
  * scenes show (only those whose first line is older than the first line the
  * prompt keeps) and fits them to `maxTokens`.
@@ -1597,6 +1636,9 @@ export const earlierScenes = pin(
 						description:
 							'Leaves out the earlier scenes whose cast does not list the speaking character (an open scene, and one whose cast was never worked out, are kept), and does nothing on a turn no single character speaks, such as the narrator’s.',
 					},
+					speakerMemory: speakerMemoryParam(
+						'A speaking character with a Memory leaves out the scenes before its *Nothing before*.',
+					),
 				},
 			},
 		},
@@ -1632,6 +1674,12 @@ export const earlierScenes = pin(
 				 * @experimental
 				 */
 				firsthandBy: S.text,
+				/**
+				 * 🚧 The story channel whose earlier scenes are read; absent: `main`.
+				 * A summary of one story channel never enters another channel's block (CP8).
+				 * @experimental
+				 */
+				channel: S.text,
 			},
 			out: { main: S.json },
 		},
@@ -1723,6 +1771,9 @@ export const entriesNamed = pin(
 					 */
 					speakerInCast: speakerInCastParam(
 						'Shows a history day the speaking character missed part of as the summaries of the scenes whose cast lists it, and leaves out one it was in none of, among the entries found by name, and does nothing on a turn no single character speaks, such as the narrator’s.',
+					),
+					speakerMemory: speakerMemoryParam(
+						'A speaking character with a Memory reads the entries found by name as of its Memory: its line and date, and nothing before its *Nothing before*.',
 					),
 				},
 			},
@@ -1916,6 +1967,9 @@ export const vectorSearch = pin(
 					 */
 					speakerInCast: speakerInCastParam(
 						'Shows a history day the speaking character missed part of as the summaries of the scenes whose cast lists it, and leaves out one it was in none of, among the entries found by meaning, and does nothing on a turn no single character speaks, such as the narrator’s.',
+					),
+					speakerMemory: speakerMemoryParam(
+						'A speaking character with a Memory reads the entries found by meaning as of its Memory: its line and date, and nothing before its *Nothing before*.',
 					),
 				},
 			},
@@ -2116,6 +2170,9 @@ export const entitySearch = pin(
 					 */
 					speakerInCast: speakerInCastParam(
 						'Shows a history day the speaking character missed part of as the summaries of the scenes whose cast lists it, and leaves out one it was in none of, among the entries found by name or description, and does nothing on a turn no single character speaks, such as the narrator’s.',
+					),
+					speakerMemory: speakerMemoryParam(
+						'A speaking character with a Memory reads the entries found by name or description as of its Memory: its line and date, and nothing before its *Nothing before*.',
 					),
 				},
 			},
@@ -2424,6 +2481,9 @@ export const entityLink = pin(
 					speakerInCast: speakerInCastParam(
 						'Shows a history day the speaking character missed part of as the summaries of the scenes whose cast lists it, and leaves out one it was in none of, among the entries matched to a description, and does nothing on a turn no single character speaks, such as the narrator’s.',
 					),
+					speakerMemory: speakerMemoryParam(
+						'A speaking character with a Memory reads the entries matched to a description as of its Memory: its line and date, and nothing before its *Nothing before*.',
+					),
 				},
 			},
 		},
@@ -2557,7 +2617,7 @@ export const sessionSettings = pin(
  * that reads well and does nothing, which is what `session-history@1`'s dead
  * `template` slot already cost this codebase once.
  */
-const relationshipSlots = (what: string) => ({
+const relationshipSlots = (what: string, speakerMemoryDescription?: string) => ({
 	params: {
 		kind: 'parameters' as const,
 		facet: 'weights' as const,
@@ -2605,6 +2665,13 @@ const relationshipSlots = (what: string) => ({
 					en: `A ceiling on how many ${what} reach the prompt, closest first. Leave it empty for no ceiling; 0 leaves the section out altogether.`,
 				},
 			},
+			...(speakerMemoryDescription === undefined
+				? {}
+				: {
+						speakerMemory: speakerMemoryParam(
+							speakerMemoryDescription,
+						),
+					}),
 		},
 	},
 })
@@ -2632,7 +2699,10 @@ export const relationshipsPerspectives = pin(
 		},
 		optional: true,
 		timeoutMs: RELATIONSHIP_TIMEOUT,
-		slots: relationshipSlots('of their own views'),
+		slots: relationshipSlots(
+			'of their own views',
+			'A speaking character with a Memory reads its own views of the others as of its Memory: its line and date.',
+		),
 		ports: {
 			in: { scope: S.sessionScope },
 			/**
@@ -2670,7 +2740,10 @@ export const relationshipsKnown = pin(
 		},
 		optional: true,
 		timeoutMs: RELATIONSHIP_TIMEOUT,
-		slots: relationshipSlots('views of them'),
+		slots: relationshipSlots(
+			'views of them',
+			'A speaking character with a Memory reads how the others regard it as of its Memory: its line and date.',
+		),
 		ports: {
 			in: { scope: S.sessionScope },
 			out: { main: S.json, relationshipsKnown: S.json },
@@ -2827,6 +2900,9 @@ export const relationshipSearch = pin(
 					 */
 					speakerInCast: speakerInCastParam(
 						'Shows a history day the speaking character missed part of as the summaries of the scenes whose cast lists it, and leaves out one it was in none of, among the entries the links lead to, and does nothing on a turn no single character speaks, such as the narrator’s.',
+					),
+					speakerMemory: speakerMemoryParam(
+						'A speaking character with a Memory reads the entries the links lead to as of its Memory: its line and date, and nothing before its *Nothing before*.',
 					),
 				},
 			},
@@ -4298,6 +4374,9 @@ export const lorebookEntries = pin(
 					 */
 					speakerInCast: speakerInCastParam(
 						'Shows a history day the speaking character missed part of as the summaries of the scenes whose cast lists it, and leaves out one it was in none of, among the entries this read lists, and does nothing on a turn no single character speaks, such as the narrator’s.',
+					),
+					speakerMemory: speakerMemoryParam(
+						'A speaking character with a Memory reads the entries this read lists as of its Memory: its line and date, and nothing before its *Nothing before*.',
 					),
 				},
 			},

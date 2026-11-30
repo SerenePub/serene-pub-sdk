@@ -10,6 +10,7 @@
 
 import type { EntityKind } from './entities.js'
 import type { Finding } from './validate.js'
+import type { GenreProvisos } from './provisos.js'
 import { exposureFindings, templateExposureWarnings } from './exposure.js'
 import { pluginRuleRef } from './pluginRuleRef.js'
 import type { ShapeId } from './shapes.js'
@@ -1056,15 +1057,6 @@ export interface SessionShape {
 	 * @experimental
 	 */
 	castFromLorebook?: { field?: string }
-	/**
-	 * 🚧 **Seat changes on each turn** (owner 2026-11-09, "Yes, a read genres opt into"): `true`
-	 * puts `turnSeatChanges` (`TurnSeatChange[]`) on `turn-ended` and on a routine's `cause` — the
-	 * seats added, removed or changed since the previous turn of that lane. Absent = off in core
-	 * (P1): the payload carries nothing. A pass over them is an ordinary registration, e.g.
-	 * `register(afterEachTurn(), pass, { allowStacking: true })`.
-	 * @experimental
-	 */
-	turnSeatChanges?: boolean
 	/** What the send surface is. `none` for purely trigger-driven modes. */
 	composer?: 'text' | 'none'
 	/** Whose name the seed line carries (16's seedName rule, declared). */
@@ -1080,8 +1072,8 @@ export interface SessionShape {
 	// swappable node — see `turnOrderSpec()` in `@serene-pub/core-catalog`.
 	/**
 	 * Does the session settings form offer a **Scenario** field? Declared,
-	 * never assumed: core's chat, adventure and lair say
-	 * `true`; guide says `false`. Absent = no field.
+	 * never assumed: core's Chat, Story and the Lair say
+	 * `true`; Dungeon Crawler and the Guide say `false`. Absent = no field.
 	 * @ruling §4.11, R12
 	 */
 	scenario?: boolean
@@ -1169,6 +1161,15 @@ export interface SessionShape {
 		narrate?: TurnControlDecl
 		retake?: TurnControlDecl
 	}
+	/**
+	 * 🚧 Which of the genre's own fields (or pinned settings) carries each rule core
+	 * enforces: keeping every turn, sheet latitude, item-move latitude, the tool kinds.
+	 * A genre that names none of a rule has none of it. Absent = ⏳ core reads each rule
+	 * under its core spelling (`keepEveryTurn`, `ownerSheetLatitude`, …) from whatever the
+	 * session's cascade carries there. Validated at `genre()`; read with `provisoFieldOf`.
+	 * @experimental
+	 */
+	provisos?: GenreProvisos
 	/**
 	 * What sessions of this genre may write beyond messages.
 	 * Absent = both on — the standard chat's posture. Enforced server-side at
@@ -1429,6 +1430,14 @@ export interface ChannelDecl {
 	 * Read it with `channelLoreRole`. ⚠ Not `role` (how the channel enters a prompt).
 	 */
 	lore?: ChannelLoreRole
+	/**
+	 * 🚧 This channel is the session's **table channel**: the voiceless folio its rules'
+	 * outcomes are written to (rolls, checks, totals) and where the host writes a widget's
+	 * `say` line. One per shape, declared `voice: 'none'` — refused otherwise
+	 * (`assertChannelDecls`). Read it with `tableChannelOf`. ⚠ Not a database table.
+	 * @experimental
+	 */
+	table?: true
 }
 
 /** 🚧 What a channel's lines are to a summary (pass 9 S1). @experimental */
@@ -1464,6 +1473,31 @@ export type ChannelRole = (typeof CHANNEL_ROLES)[number]
 export const CHANNEL_VOICES = ['character', 'narrator', 'none'] as const
 /** @experimental */
 export type ChannelVoice = (typeof CHANNEL_VOICES)[number]
+
+/**
+ * 🚧 The table channel's slug in {@link TABLE_CHANNEL_DECL}. Where a genre's
+ * rolls, checks and calculations are written — never the story's history, which
+ * the Narrator would imitate (PLAN-rulesets §30, ruled 2026-10-16).
+ * A folio with no voice and no speaker (not the Narrator, not an envoy); each row
+ * is anchored to the message it belongs to (`metadata.anchorMessageId`), so it
+ * reads "at that moment" and retracts with it.
+ * @experimental
+ */
+export const TABLE_CHANNEL = 'table'
+
+/**
+ * 🚧 The table channel's declaration, as a genre lists it in
+ * `SessionShape.channels`. The messages widget draws its rows inline under their
+ * anchors (`interleave`), or a copy pinned to it shows them as a log (_Dice_).
+ * @experimental
+ */
+export const TABLE_CHANNEL_DECL = Object.freeze({
+	slug: TABLE_CHANNEL,
+	label: { en: 'Dice' },
+	role: 'folio',
+	voice: 'none',
+	table: true,
+} as const) satisfies ChannelDecl
 
 /**
  * This shape's channels as full declarations, defaults resolved — the one
@@ -1522,6 +1556,7 @@ export function channelDecls(shape: unknown): ChannelDecl[] {
 			...(decl.lanes ? { lanes: decl.lanes } : {}),
 			...(decl.audience ? { audience: decl.audience } : {}),
 			...(decl.lore ? { lore: decl.lore } : {}),
+			...(decl.table === true ? { table: true as const } : {}),
 		}
 	}
 	const declared = (Array.isArray(s.channels) ? s.channels : [])
@@ -1568,6 +1603,26 @@ export function channelLoreRole(shape: unknown, channel: string): ChannelLoreRol
 			: 'never'
 }
 
+/**
+ * 🚧 The slug of the shape's table channel — the one declaration marked
+ * `table: true` with voice `none`. ⏳ A shape with none marked answers an unmarked
+ * `table` channel declared `role: 'folio'`, `voice: 'none'` (bundles built before
+ * the marker). Undefined when the shape keeps no table, when two channels are
+ * marked, or when the marked one has a voice — the declaration refuses those, and
+ * a read never guesses. Never throws: a stored shape is data.
+ * @experimental
+ */
+export function tableChannelOf(shape: unknown): string | undefined {
+	const decls = channelDecls(shape)
+	const marked = decls.filter((d) => d.table === true)
+	if (marked.length > 1) return undefined
+	if (marked.length === 1) return marked[0].voice === 'none' ? marked[0].slug : undefined
+	const legacy = decls.find(
+		(d) => d.slug === TABLE_CHANNEL && d.role === 'folio' && d.voice === 'none',
+	)
+	return legacy ? TABLE_CHANNEL : undefined
+}
+
 function assertShapeCalendar(shape: SessionShape | undefined, who: string): void {
 	const calendar = shape?.calendar as unknown
 	if (calendar === undefined) return
@@ -1590,15 +1645,16 @@ export function assertChannelDecls(shape: SessionShape | undefined, who: string)
 	if (!Array.isArray(channels))
 		throw new Error(
 			`${who} declares a 'channels' that is not an array. A genre's channels are a list ` +
-				`of slugs, each a bare string or a { slug, role?, voice?, messageVerbs?, label?, turnControls?, lanes?, audience?, lore? } (R-C).`,
+				`of slugs, each a bare string or a { slug, role?, voice?, messageVerbs?, label?, turnControls?, lanes?, audience?, lore?, table? } (R-C).`,
 		)
+	let firstTable: string | undefined
 	for (const raw of channels) {
 		const isString = typeof raw === 'string'
 		if (!isString && (!raw || typeof raw !== 'object' || Array.isArray(raw)))
 			throw new Error(
 				`${who} declares a channel that is neither a slug nor a declaration: ` +
 					`${JSON.stringify(raw)}. Each channel is a bare string or a ` +
-					`{ slug, role?, voice?, messageVerbs?, label?, turnControls?, lanes?, audience?, lore? } (R-C).`,
+					`{ slug, role?, voice?, messageVerbs?, label?, turnControls?, lanes?, audience?, lore?, table? } (R-C).`,
 			)
 		const decl = (isString ? { slug: raw } : raw) as ChannelDecl
 		const slug = typeof decl.slug === 'string' ? decl.slug.trim() : ''
@@ -1681,6 +1737,17 @@ export function assertChannelDecls(shape: SessionShape | undefined, who: string)
 			throw new Error(
 				`${at} declares lore '${String(decl.lore)}'. '${DEFAULT_CHANNEL}' is the story's channel; declare another channel for asides.`,
 			)
+		if (decl.table === true) {
+			if (firstTable !== undefined)
+				throw new Error(
+					`${who} marks two table channels, '${firstTable}' and '${slug}'. A session keeps one table, where the host writes its table lines: mark one.`,
+				)
+			firstTable = slug
+			if (decl.voice !== 'none')
+				throw new Error(
+					`${at} is marked the table channel without voice 'none'. The table is written in no voice and nobody speaks in it: declare voice 'none'.`,
+				)
+		}
 		assertMessageVerbFloors({ messageVerbs: decl.messageVerbs }, at)
 		// R6: the display name is display text, and the per-channel turn
 		// controls are judged on exactly the terms the genre's are.

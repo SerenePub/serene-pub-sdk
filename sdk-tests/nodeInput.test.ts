@@ -41,8 +41,9 @@ describe('suppliesOf — the runtime twin of InputOf', () => {
 
 	test('reads the params slot schema, with each field type', () => {
 		const s = suppliesOf(C.vectorSearch)
-		// `knownToSpeaker` since kn-2a (2026-11-16); `speakerInCast` since wt-1b-fix2 (2026-11-17).
-		assert.deepEqual([...s.params].sort(), ['knownToSpeaker', 'maxEntries', 'similarityFalloff', 'speakerInCast', 'topK'])
+		// `knownToSpeaker` since kn-2a (2026-11-16); `speakerInCast` since wt-1b-fix2 (2026-11-17);
+		// `speakerMemory` since cm-1-w4 (2026-11-19).
+		assert.deepEqual([...s.params].sort(), ['knownToSpeaker', 'maxEntries', 'similarityFalloff', 'speakerInCast', 'speakerMemory', 'topK'])
 		assert.equal(s.paramTypes.topK, 'integer')
 		// The defect this whole exercise is named after: `topK` is a PARAMETER.
 		// It must never appear as a port, which is where the binding read it.
@@ -173,9 +174,10 @@ describe('the two derivations agree', () => {
 		// `_historyNames` in nodeInput.assert.ts.
 		// 🚧 `channelLane` 2026-10-15: one channel lane, chosen at run time.
 		// 🚧 `firsthandFor` / `firsthandBy` 2026-11-15 (time-t6b): the firsthand option.
+		// 🚧 `outcomeNumbers` 2026-11-21 (cpl-H2): outcome rows with or without their numbers.
 		assert.deepEqual(
 			[...s.ports].sort(),
-			['budget', 'channelLane', 'firsthandBy', 'firsthandFor', 'messageId', 'params', 'scope'],
+			['budget', 'channelLane', 'firsthandBy', 'firsthandFor', 'messageId', 'outcomeNumbers', 'params', 'scope'],
 		)
 		assert.deepEqual(
 			[...s.params].sort(),

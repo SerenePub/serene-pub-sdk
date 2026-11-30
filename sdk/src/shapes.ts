@@ -390,6 +390,15 @@ export const S = {
 	 */
 	turnOrderChanged: defineShape({ id: 'core:shape/turn-order-changed@1' }),
 	/**
+	 * 🚧 A **turn order asked**: the payload of
+	 * `core:event/turn-order-asked@1` — `{ sessionId, at, asked, cause }`
+	 * (`TurnOrderAskedPayload`, events.ts). `asked` is the id of the event
+	 * that raised the ask, `cause` that event's cause. Its own id for the
+	 * reason `session-change@1` has.
+	 * @ruling programme 2.3, TC2 (owner 2026-11-18)
+	 */
+	turnOrderAsked: defineShape({ id: 'core:shape/turn-order-asked@1' }),
+	/**
 	 * The session's **turn order** as state: `TurnOrderV1` —
 	 * `{ v, order, candidates, basedOnAt, computedAt, runId, event,
 	 * strategy }`, stored by the host under annex owner `core` and written by

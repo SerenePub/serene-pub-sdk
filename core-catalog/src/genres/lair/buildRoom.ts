@@ -7,7 +7,7 @@ import { compile, slot, spec } from '@serene-pub/sdk'
 import * as C from '@serene-pub/contracts'
 import { bareEntryTypeId, locationEntryType } from '../../registry/entries.js'
 import { applyWiring, jsonPart, scriptStep, textPart, wiring } from '../../shared/calls.js'
-import { LAIR_ROOM_DRAFT_SCHEMA } from './names.js'
+import { LAIR_ROOM_DRAFT_SCHEMA, LAIR_SHOW_OUTCOMES_KEY } from './names.js'
 import { LAIR_ROOM_SCRIPT } from './scripts.js'
 
 /* ── Build room ─────────────────────────────────────────────────────────── */
@@ -50,7 +50,8 @@ export const LAIR_BUILD_ROOM_VERSION = '1.0.0'
  */
 export const lairBuildRoomSpec = () => {
 	const w = wiring()
-	const drafted = spec(LAIR_BUILD_ROOM_SPEC_ID, {
+	const drafted = jsonPart(
+		spec(LAIR_BUILD_ROOM_SPEC_ID, {
 			version: LAIR_BUILD_ROOM_VERSION,
 			taxonomy: { role: 'action'},
 			contributes: {
@@ -73,13 +74,20 @@ export const lairBuildRoomSpec = () => {
 				],
 			},
 		})
-			.inlet('input', C.userMessage.v1(), { suits: [] })
+			.inlet('input', C.userMessage.v1(), { suits: [] }),
+		w,
+		'showOutcomes',
+		($) => $.input.fields,
+		LAIR_SHOW_OUTCOMES_KEY,
+		'Show outcomes',
+	)
 			.gather('gather', { mode: 'parallel' }, (b) =>
 				b
 					.chain('history', (c) =>
 						c.query('read', ($) =>
 							C.sessionHistory.v1({
 								scope: $.input.sessionScope,
+								outcomeNumbers: $.showOutcomes.main,
 								params: slot.params(),
 							}),
 						),

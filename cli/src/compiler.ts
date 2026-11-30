@@ -38,6 +38,9 @@ import {
 	permissionFindings,
 	pluginVariableFindings,
 	storedSwap,
+	storedTurnOrderOption,
+	autoAdvanceWarnings,
+	genreDefaultsOf,
 	templateLawFindings,
 	templateSeedFindings,
 	variableSeedFindings,
@@ -59,15 +62,31 @@ import type {
 	ShapeDef,
 	StoredEventDeclaration,
 	StoredSwapContribution,
+	StoredTurnOrderOption,
 	SurfacesDecl,
 	TemplateSeed,
 } from '@serene-pub/sdk'
 import type { ManifestInput } from './sandbox.js'
 import { summarizeDefinition, type DefinitionSummary } from './codegen.js'
-import { declaredNodeParams, pluginRuleRef, permissionGroupsRef, LIFECYCLE_MOMENTS, parseRulesetId, rulesetDocumentFindings, settingsSchemaFindings, undescribedSettingParts, lorebookFileFindings } from '@serene-pub/sdk'
+import { declaredNodeParams, pluginRuleRef, permissionGroupsRef, LIFECYCLE_MOMENTS, parseRulesetId, rulesetDocumentFindings, rulesetDocumentWarnings, settingsSchemaFindings, undescribedSettingParts, lorebookFileFindings } from '@serene-pub/sdk'
 import { hookBindingsFor, type HookDeclLike } from './pluginHooks.js'
 
 // ── Findings ────────────────────────────────────────────────────────────────
+
+/** The sentence fragment the SDK's `templateExposureWarnings` writes into every template-exposure warning. */
+const TEMPLATE_EXPOSURE_FRAGMENT = 'exposes a context or variable template to the owner'
+
+const TEMPLATE_EXPOSED_FIX =
+	`templates are an administrator's (owner ruling G7): drop reach: 'owner' from the field — ` +
+	`the exposure is ignored and the setting stays administrator-only`
+
+/** A genre's field states no reach as the owner's, so dropping the reach does not silence the warning. */
+const GENRE_TEMPLATE_EXPOSED_FIX =
+	`templates are an administrator's (owner ruling G7): say reach: 'admin' on the field — ` +
+	`the exposure is ignored and the setting stays administrator-only`
+
+const RULESET_TEMPLATE_NAMED_FIX =
+	`a ruleset's option is a rules choice and never picks a template: rename the option`
 
 /** @experimental */
 export interface CompileFinding {
@@ -323,6 +342,11 @@ export interface Manifest {
 	 * install and lists enabled contributions after the node's own swaps.
 	 */
 	swaps?: StoredSwapContribution[]
+	/**
+	 * The turn order options this plugin adds to genres it names, the genre as
+	 * its id. The instance offers each in that genre once the genre is installed.
+	 */
+	turnOrderOptions?: StoredTurnOrderOption[]
 	/**
 	 * Events this plugin declares, with who may record them. The
 	 * instance registers each and holds recordings to its scope.
@@ -1412,6 +1436,8 @@ export function compilePlugin(input: CompileInput): CompileResult {
 				add('E_RULESET_OWNER', `ruleset '${id}' sits under '${owner}', not '${e.slug}'`, `id it '${e.slug}:ruleset/<name>@1'`)
 			const f = rulesetDocumentFindings(doc)
 			if (f.length) add('E_RULESET_DOCUMENT', `ruleset '${id}': ${f.join('; ')}`, `fix the document so rulesetDocumentFindings reports nothing`)
+			for (const w of rulesetDocumentWarnings(doc))
+				findings.push({ severity: 'warning', file: at, line: 1, code: 'W_TEMPLATE_EXPOSED', message: w, fix: RULESET_TEMPLATE_NAMED_FIX })
 		}
 		const handlerIds = new Set(
 			handlers.map((h) => String(h.type?.id)).filter((id) => /:(query|outlet)\//.test(id)),
@@ -1677,6 +1703,7 @@ export function compilePlugin(input: CompileInput): CompileResult {
 		components: e.components,
 		widgets: e.widgets,
 		swaps: e.swaps,
+		turnOrderOptions: e.turnOrderOptions,
 		events: e.events,
 		annexFields: e.annexFields ?? [],
 	})
@@ -1810,21 +1837,89 @@ export function compilePlugin(input: CompileInput): CompileResult {
 		const missing = undescribedSettingParts(f, { reach: false })
 		if (missing.length) undescribed(key, `plugin setting '${key}'`, missing)
 	}
-	// A shipped layout that draws, but not as written: an id placed and never
-	// drawn, two items on one cell, a widget over its `maxInstances`. Warned
-	// here because nothing refuses it and no one else reads the layout before
-	// a session draws it.
-	for (const finding of declared.warnings) {
-		const at = locate(input.sources, 'layout(')
+	// The create pipeline's own genre block is what a session's settings resolve from, so a
+	// genre's pinned `autoAdvanceRuns` that the block omits (or states differently) never fires.
+	const sessionCreated = 'core:event/session-created@1'
+	for (const g of e.genres ?? []) {
+		const pinned = (g.settings as Record<string, unknown> | undefined)?.autoAdvanceRuns
+		if (pinned === undefined) continue
+		const registered = new Set(
+			(genreDefaultsOf(g)?.registrations ?? [])
+				.filter((r) => r.trigger?.family === 'event' && r.trigger.event === sessionCreated)
+				.map((r) => r.pipeline),
+		)
+		for (const d of documents) {
+			const locked = d.input?.genre === g.id && d.input?.event === sessionCreated
+			if (!locked && !registered.has(d.id)) continue
+			const stated = (d.genre as { settings?: Record<string, unknown> } | undefined)?.settings?.autoAdvanceRuns
+			if (stated === pinned) continue
+			const at = locate(input.sources, d.id)
+			findings.push({
+				severity: 'warning',
+				file: at.file,
+				line: at.line,
+				code: 'W_AUTO_ADVANCE',
+				message: `genre '${g.id}' pins autoAdvanceRuns in its settings, but its create pipeline '${d.id}' states a genre block without it, so sessions never learn how far Auto-advance runs; the session's owner is told so on the Turn line. Copy the genre's settings into the block.`,
+				fix: `in the create spec's genre block add settings: <your genre>.settings`,
+			})
+		}
+	}
+	// A pipeline that offers session settings is read by its owner under a name; the only name a
+	// package can state is a registration's `label`, so one that offers settings and has none
+	// reaches the owner as its slug.
+	const labelled = new Set<string>()
+	for (const g of e.genres ?? [])
+		for (const r of genreDefaultsOf(g)?.registrations ?? []) if (r.label !== undefined) labelled.add(r.pipeline)
+	for (const p of e.presets ?? [])
+		for (const r of p.registrations?.register ?? []) if (r.label !== undefined) labelled.add(r.pipeline)
+	for (const o of e.turnOrderOptions ?? []) if (o.option.label !== undefined) labelled.add(o.option.pipeline)
+	for (const d of documents) {
+		const offersSettings = d.nodes.some((n) => n.expose?.session === true || n.expose?.swaps?.length)
+		if (!offersSettings || labelled.has(d.id)) continue
+		const at = locate(input.sources, d.id)
 		findings.push({
 			severity: 'warning',
 			file: at.file,
 			line: at.line,
-			code: 'W_LAYOUT_DRAWS_OTHERWISE',
+			code: 'W_PIPELINE_UNNAMED',
+			message: `pipeline '${d.id}' has no name — a session's owner reads its settings card under a name; state one.`,
+			fix: `register it with a label: register(trigger, spec, { label: { en: '…' } })`,
+		})
+	}
+	// A shipped layout that draws, but not as written: an id placed and never
+	// drawn, two items on one cell, a widget over its `maxInstances`. Warned
+	// here because nothing refuses it and no one else reads the layout before
+	// a session draws it.
+	const autoAdvance = new Set((e.genres ?? []).flatMap(autoAdvanceWarnings))
+	for (const finding of declared.warnings) {
+		if (autoAdvance.has(finding)) {
+			const at = locate(input.sources, 'genre(')
+			findings.push({
+				severity: 'warning',
+				file: at.file,
+				line: at.line,
+				code: 'W_AUTO_ADVANCE',
+				message: finding,
+				fix: `declare shape.fields.autoAdvance (AUTO_ADVANCE_FIELD from @serene-pub/core-catalog) and say how far it runs: pin autoAdvanceRuns in the genre's settings or declare it as a field`,
+			})
+			continue
+		}
+		const exposed = finding.includes(TEMPLATE_EXPOSURE_FRAGMENT)
+		const genreId = exposed ? (e.genres ?? []).find((g) => finding.startsWith(`${g.id}.shape.fields`))?.id : undefined
+		const stepPipeline = exposed && genreId === undefined ? /: '([^']+)' [^\s:]+: /.exec(finding)?.[1] : undefined
+		const at = locate(input.sources, genreId !== undefined ? 'genre(' : stepPipeline ?? 'layout(')
+		findings.push({
+			severity: 'warning',
+			file: at.file,
+			line: at.line,
+			code: exposed ? 'W_TEMPLATE_EXPOSED' : 'W_LAYOUT_DRAWS_OTHERWISE',
 			message: finding,
-			fix:
-				`change the layout so it draws what it says — a session copies the layout as shipped, ` +
-				`and a reader drops or draws over what the message names`,
+			fix: exposed
+				? genreId !== undefined
+					? GENRE_TEMPLATE_EXPOSED_FIX
+					: TEMPLATE_EXPOSED_FIX
+				: `change the layout so it draws what it says — a session copies the layout as shipped, ` +
+					`and a reader drops or draws over what the message names`,
 		})
 	}
 
@@ -2032,6 +2127,7 @@ export function compilePlugin(input: CompileInput): CompileResult {
 		...(e.configs?.length ? { configs: e.configs } : {}),
 		...(e.prompts?.length ? { prompts: e.prompts } : {}),
 		...(e.swaps?.length ? { swaps: e.swaps.map(storedSwap) } : {}),
+		...(e.turnOrderOptions?.length ? { turnOrderOptions: e.turnOrderOptions.map(storedTurnOrderOption) } : {}),
 		...(e.events?.length ? { events: e.events } : {}),
 		// Shapes and declared hook points: omitted when none, so the manifest is byte-for-byte as before.
 		...(shapes.size ? { shapes: [...shapes.values()] } : {}),

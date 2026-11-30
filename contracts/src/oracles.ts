@@ -893,7 +893,8 @@ export const generateJson = pin(
  * that share a voice and an inflection, renders each group through the line
  * `template`, and makes one call per group — `speaker` cues in the speaker's
  * voice, `narrator` cues in the session's narrator voice, `silent` cues never
- * sent — joining the audio with a fixed `gapMs` gap. Publishes the audio, the
+ * sent — one file per group, `gapMs` of silence baked into the end of each but
+ * the last. Publishes the files, the
  * `cueMap` (where each cue sits in it), `spokenAs` (voice, model, applied,
  * ignored) and `meta`, the three assembled as the `SpokenMeta` record
  * `core:outlet/attach-audio@1` keeps on the line. Deterministic: the same line,
@@ -1000,8 +1001,17 @@ export const speak = pin(
 				text: S.text,
 			},
 			out: {
+				/** The first of `media` — wire `media` to keep every file. */
 				main: S.audio,
+				/** The first of `media` — wire `media` to keep every file. */
 				audio: S.audio,
+				/**
+				 * 🚧 Every file of the line, in play order: one per voice/inflection
+				 * group, the group's pieces joined inside it, `gapMs` of silence at
+				 * the end of each but the last (WAV); a group whose pieces cannot be
+				 * joined is one file per piece.
+				 */
+				media: S.mediaList,
 				cueMap: S.cueMap,
 				spokenAs: S.spokenAs,
 				/** 🚧 `SpokenMeta` — the record attach-audio keeps on the line. */

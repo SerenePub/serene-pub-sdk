@@ -273,7 +273,10 @@ export interface StoryEra {
  * One extra day in one month, every `every` years (a year divisible by it) —
  * except every `skipEvery` years, except every `keepEvery` years. The real
  * (Gregorian) rule is `{ every: 4, month: 2, skipEvery: 100, keepEvery: 400 }`;
- * a rule with neither is every `every` years, as ever.
+ * a rule with neither is every `every` years, as ever. The rule is a chain of
+ * levels (`storyLeapLevels`), at most `STORY_LEAP_MAX_LEVELS`: the last level
+ * that divides a year decides — an odd-numbered level adds the day, an
+ * even-numbered one takes it away.
  * @experimental
  */
 export interface StoryLeapRule {
@@ -284,6 +287,35 @@ export interface StoryLeapRule {
 	skipEvery?: number
 	/** 🚧 … unless also divisible by this, a whole multiple of `skipEvery` (needs it). */
 	keepEvery?: number
+	/** 🚧 The levels after `keepEvery`, each a whole multiple of the one before (needs `keepEvery`). */
+	more?: number[]
+}
+
+/**
+ * 🚧 The most levels a leap rule may chain (`every`, `skipEvery`, `keepEvery`
+ * and `more` together).
+ * @experimental
+ */
+export const STORY_LEAP_MAX_LEVELS = 8
+
+/**
+ * 🚧 A leap rule's levels in order — `[every, skipEvery?, keepEvery?, ...more]`,
+ * stopping at the first absent (falsy) level.
+ * @experimental
+ */
+export function storyLeapLevels(rule: StoryLeapRule): number[] {
+	const out = [rule.every]
+	if (!rule.skipEvery) return out
+	out.push(rule.skipEvery)
+	if (!rule.keepEvery) return out
+	out.push(rule.keepEvery)
+	if (Array.isArray(rule.more)) {
+		for (const n of rule.more) {
+			if (!n) break
+			out.push(n)
+		}
+	}
+	return out
 }
 
 /**
@@ -372,6 +404,24 @@ export function storyCalendarProblems(calendar: unknown, opts?: { declaration?: 
 			else if (!isInt(keepEvery) || keepEvery < 1 || (isInt(skipEvery) && skipEvery >= 1 && keepEvery % skipEvery !== 0))
 				out.push('A leap rule’s kept years must be a whole number, a multiple of its skipped years.')
 		}
+		const more = c.leap.more
+		if (more !== undefined) {
+			const further = 'Each further level of a leap rule must be a whole number, a multiple of the level before.'
+			if (!Array.isArray(more)) out.push(further)
+			else {
+				if (keepEvery === undefined) out.push('A leap rule can add more levels only after its kept years.')
+				else {
+					let before = keepEvery
+					let bad = false
+					for (const n of more) {
+						if (!isInt(n) || n < 1 || !isInt(before) || before < 1 || n % before !== 0) bad = true
+						before = n
+					}
+					if (bad) out.push(further)
+				}
+				if (3 + more.length > STORY_LEAP_MAX_LEVELS) out.push(`A leap rule has at most ${STORY_LEAP_MAX_LEVELS} levels.`)
+			}
+		}
 	}
 	if (c.eras !== undefined) {
 		if (!Array.isArray(c.eras)) out.push('Eras must be a list.')
@@ -440,6 +490,7 @@ export function parseStoryCalendar(value: unknown): StoryCalendar | null {
 			month: c.leap.month,
 			...(c.leap.skipEvery !== undefined ? { skipEvery: c.leap.skipEvery } : {}),
 			...(c.leap.keepEvery !== undefined ? { keepEvery: c.leap.keepEvery } : {}),
+			...(c.leap.more !== undefined && c.leap.more.length > 0 ? { more: [...c.leap.more] } : {}),
 		}
 	if (c.eras !== undefined)
 		out.eras = c.eras.map((e) => ({ name: e.name.trim(), start: e.start, ...(e.backwards ? { backwards: true } : {}) }))
@@ -451,17 +502,19 @@ export function parseStoryCalendar(value: unknown): StoryCalendar | null {
 
 const isLeapYear = (year: number, calendar: StoryCalendar) => {
 	const leap = calendar.leap
-	if (!leap || mod(year, leap.every) !== 0) return false
-	if (!leap.skipEvery || mod(year, leap.skipEvery) !== 0) return true
-	return !!leap.keepEvery && mod(year, leap.keepEvery) === 0
+	if (!leap) return false
+	let count = 0
+	for (const level of storyLeapLevels(leap)) {
+		if (mod(year, level) !== 0) break
+		count++
+	}
+	return count % 2 === 1
 }
 
 /** Leap days in the years before `year + 1` (years `…, year - 1, year`), counted from year 0. */
 const leapDaysThrough = (year: number, leap: StoryLeapRule | null | undefined) =>
 	leap
-		? floorDiv(year, leap.every) -
-			(leap.skipEvery ? floorDiv(year, leap.skipEvery) : 0) +
-			(leap.keepEvery ? floorDiv(year, leap.keepEvery) : 0)
+		? storyLeapLevels(leap).reduce((n, level, i) => n + (i % 2 === 0 ? 1 : -1) * floorDiv(year, level), 0)
 		: 0
 
 /**
@@ -600,7 +653,7 @@ export function storyTimeOfDayIndex(index: number, calendar: StoryCalendar): { y
 	const leap = calendar.leap
 	const average =
 		yearDays +
-		(leap ? 1 / leap.every - (leap.skipEvery ? 1 / leap.skipEvery : 0) + (leap.keepEvery ? 1 / leap.keepEvery : 0) : 0)
+		(leap ? storyLeapLevels(leap).reduce((n, level, i) => n + (i % 2 === 0 ? 1 : -1) / level, 0) : 0)
 	const startOf = (year: number) => storyDayIndex({ year, month: 1, day: 1 }, calendar)!
 	// An estimate by the average year, then corrected: at most a step or two.
 	let year = Math.floor(index / average) + 1

@@ -58,9 +58,12 @@ import { getVariable, pluginVariableFindings, type VariableDecl } from './variab
 import {
 	declarationFindings,
 	storedSwap,
+	storedTurnOrderOption,
 	swapInputFindings,
 	type StoredSwapContribution,
+	type StoredTurnOrderOption,
 	type SwapContribution,
+	type TurnOrderOptionDecl,
 } from './declarations.js'
 
 // ── Callable declarations ───────────────────────────────────────────────────
@@ -625,6 +628,16 @@ export interface ExtensionDecl {
 	 */
 	swaps?: SwapContribution[]
 	/**
+	 * Turn order options this plugin adds to genres it names — `{ genre: storyGenre,
+	 * option: register(coreEvents.turnOrderAsked, natural, { label: 'Natural hand-off' }) }`.
+	 * Each registers on Turn order asked and never marks `default` (a plugin never
+	 * changes a genre's default); its pipeline is one of `pipelines`. A genre that is
+	 * not installed is accepted: the instance offers the option once that genre arrives.
+	 * @experimental
+	 * @ruling TQ1, TQ2, TQ4 (owner 2026-11-19)
+	 */
+	turnOrderOptions?: TurnOrderOptionDecl[]
+	/**
 	 * What this plugin asks the sandbox for: a storage quota, a network
 	 * allowlist. **Declared, because nothing else can compile them** — the
 	 * packager derives the rest of the permission list from what the code
@@ -734,11 +747,12 @@ export interface ExtensionDecl {
  * down to its id — the shapes the packager writes into the manifest.
  * @experimental
  */
-export interface Extension extends Omit<ExtensionDecl, 'configs' | 'presets' | 'swaps' | 'events'> {
+export interface Extension extends Omit<ExtensionDecl, 'configs' | 'presets' | 'swaps' | 'turnOrderOptions' | 'events'> {
 	readonly __extension: true
 	configs?: ConfigDecl[]
 	presets?: PresetDecl[]
 	swaps?: StoredSwapContribution[]
+	turnOrderOptions?: StoredTurnOrderOption[]
 	events?: StoredEventDeclaration[]
 	/**
 	 * The shapes registered under this package's slug when it was declared
@@ -922,6 +936,7 @@ export function defineExtension(d: ExtensionDecl): Extension {
 			components: d.components,
 			widgets: d.widgets,
 			swaps: d.swaps,
+			turnOrderOptions: d.turnOrderOptions,
 			events,
 			// Declared nothing is `[]`: every key a pipeline of this package
 			// writes to its own annex must be declared (ruling 2026-09-26).
@@ -945,6 +960,7 @@ export function defineExtension(d: ExtensionDecl): Extension {
 		...(presets ? { presets } : {}),
 		...(events ? { events } : {}),
 		...(d.swaps ? { swaps: d.swaps.map(storedSwap) } : {}),
+		...(d.turnOrderOptions ? { turnOrderOptions: d.turnOrderOptions.map(storedTurnOrderOption) } : {}),
 		...(shapes.length ? { shapes } : {}),
 	} as Extension
 }

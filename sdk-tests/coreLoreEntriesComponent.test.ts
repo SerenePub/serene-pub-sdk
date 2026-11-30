@@ -335,13 +335,23 @@ test('a settings push re-asks with the new page size; a push that changes nothin
 test('only the newest ask is shown: an older answer that lands last is dropped (its own guard)', { timeout: 120_000 }, async () => {
 	const b = book()
 	const pending: Array<{ params: Ask; settle: () => void }> = []
+	// The first page answers at once: the filters are drawn only over a list that has entries.
+	let first = true
 	const { view } = await mountBook({
 		requests: (kind, params) => {
 			if (kind !== 'session-entries') return b.mark(params as never)
+			if (first) {
+				first = false
+				return b.page(params as Ask)
+			}
 			return new Promise((res) => pending.push({ params: params as Ask, settle: () => res(b.page(params as Ask)) }))
 		},
 	})
 	try {
+		await view.settle()
+		assert.equal(pending.length, 0)
+		await view.check('input[type="radio"][value="fired"]')
+		await view.settle()
 		assert.equal(pending.length, 1)
 		await view.check('input[type="radio"][value="pinned"]')
 		await view.settle()
@@ -389,10 +399,15 @@ test('the three answers that are not a list: owner only, no lorebook (draws noth
 	try {
 		assert.doesNotMatch(empty.view.root.textContent ?? '', /no entries yet/)
 		assert.equal(empty.view.query('[data-widget-part~="lore-entries.empty"]') === null, true)
-		await empty.view.check('input[type="radio"][value="off"]')
+		assert.equal(empty.view.query('input[type="radio"]') === null, true)
+		assert.equal(empty.view.query('sp-combobox') === null, true)
+		await empty.view.input('[data-widget-part~="lore-entries.search-input"]', 'zz')
+		// The query is debounced 250 ms before it asks.
+		await new Promise((r) => setTimeout(r, 400))
 		await empty.view.settle()
 		assert.match(empty.view.root.textContent ?? '', /Nothing matches\./)
 		assert.equal(empty.view.query('[data-widget-part~="lore-entries.empty"]') === null, false)
+		assert.equal(empty.view.query('input[type="radio"]') === null, false)
 	} finally {
 		await empty.view.unmount()
 	}

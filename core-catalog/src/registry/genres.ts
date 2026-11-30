@@ -60,61 +60,32 @@ import { TABLE_CHANNEL_DECL } from "../shared/ui/conversation/tableChannel.js"
 
 /**
  * Auto-advance (PLAN-turn-order §4.6, R16): whether the head turn fires by
- * itself after a send, and how far.
+ * itself after a send.
  *
- * ONE `FieldDecl`, declared here and placed in a genre's `fields` — not a
- * column, not a metadata key, not a bespoke control. It is read from the
- * settings document like any other field, rendered by the session settings
- * form like any other field, and stored in `sessions.genre_fields` like any
- * other field. Core's layer of the cascade (§4.13) is `next`; Story
- * overrides it to `round` (R16), and a genre that wants a silent `off`
- * pins `settings: { autoAdvance: 'off' }` and declares no control at all.
+ * ONE boolean `FieldDecl`, declared here and placed in a genre's `fields` —
+ * not a column, not a metadata key, not a bespoke control. Every core genre
+ * declares it, on by default. It is read from the settings document like any
+ * other field, rendered by the session settings form like any other field,
+ * and stored in `sessions.genre_fields` like any other field.
  *
- * ⚠ With `off`, a send produces no reply until Continue. That is the
+ * How far "on" runs is the genre's second key, `autoAdvanceRuns` (`next` ·
+ * `round`): Story declares it as its own field, and the other four core
+ * genres pin it to `next` with no control. A genre that declares the switch
+ * and states no extent fires nothing; a genre that does not declare the
+ * switch never auto-advances.
+ *
+ * ⚠ With the switch off, a send produces no reply until Continue. That is the
  * feature, not a defect — the docs say so.
  * @experimental
  */
 export const AUTO_ADVANCE_FIELD: FieldDecl = {
-	// ⚠ `enum` + `members`, not the `select` + `options` §4.6 spells: there is
-	// no `select` field type and no `options` key in the vocabulary (PLAN §8
-	// (18)). `members` is the existing way to say "the stored values are not
-	// what a person should read", and `of` derives from its keys — so this is
-	// the same control, in the words the form renderer already speaks.
-	type: "enum",
+	type: "boolean",
 	label: { en: "Auto-advance" },
 	group: "Turns",
 	reach: "owner",
-	members: [
-		{ key: "off", label: { en: "Off" } },
-		{ key: "next", label: { en: "Next turn" } },
-		{ key: "round", label: { en: "Whole round" } }
-	],
-	default: "next",
+	default: true,
 	description: {
-		en: "Fire the next turn automatically after you send."
-	}
-}
-
-/**
- * Which path a turn-order spec with a model path takes (PLAN-turn-order R41,
- * M4): `rules`, the strategy node, or `model`, the `advise` oracle asking a
- * model who speaks. A genre field like auto-advance — declared, cascading
- * (§4.13), read by the spec's `decide` junction off the settings document.
- * Only a genre whose turn-order spec has a model path declares it.
- * @experimental
- */
-export const TURN_MODE_FIELD: FieldDecl = {
-	type: "enum",
-	label: { en: "Who speaks next is decided by" },
-	group: "Turns",
-	reach: "owner",
-	members: [
-		{ key: "rules", label: { en: "The turn order rules" } },
-		{ key: "model", label: { en: "The model" } }
-	],
-	default: "rules",
-	description: {
-		en: "The rules are free and instant; the model reads the conversation and costs a model call per turn."
+		en: "After you send, the next reply starts by itself. Off: nothing starts until you press Continue."
 	}
 }
 
@@ -135,6 +106,11 @@ export const TURN_MODE_FIELD: FieldDecl = {
  *   `{{characterNames}}` at all (the old *hidden*, applied to everyone).
  *
  * The speaker's own card is always complete, whatever the level.
+ *
+ * 🚧 `characterDetail` is the key core reads: the host's cast read and the
+ * session's settings document both carry it, and the settings document is
+ * resolved with no pipeline to wire a field from, so a genre declares it under
+ * that key.
  * @experimental
  */
 export const CHARACTER_DETAIL_FIELD: FieldDecl = {
@@ -249,7 +225,7 @@ export const SIDE_CAST_FIELD: FieldDecl = {
 	label: { en: "Let others speak up" },
 	group: "Turns",
 	description: {
-		en: "After everyone has had their turn, one more character may speak up on their own before it is yours again. Each is another model call."
+		en: "After everyone has had their turn, one more character may speak up on their own before it is yours again. Each is one more reply to wait for."
 	},
 	default: false,
 	reach: "owner"
@@ -263,7 +239,9 @@ export const SIDE_CAST_FIELD: FieldDecl = {
  * turn waits for a Continue, never a second reply. A genre setting read by the
  * turn-order spec, as `SIDE_CAST_FIELD` is. Off by default. A stored `true`
  * (before 2026-11-04) reads as every round, `false` as off — read by
- * `UNPROMPTED_MODES_SCRIPT`, no migration.
+ * `UNPROMPTED_MODES_SCRIPT`, no migration. The host also reads this key for
+ * one thing: the cause it stamps on the narrator's unprompted line
+ * (`metadata.turnCause`), which is the host's fact (★T-1).
  * @experimental
  */
 export const NARRATOR_INTERJECTIONS_FIELD: FieldDecl = {
@@ -271,7 +249,7 @@ export const NARRATOR_INTERJECTIONS_FIELD: FieldDecl = {
 	label: { en: "Narrator's turn" },
 	group: "Turns",
 	description: {
-		en: "How often the narrator takes a turn of its own, after everyone else's. Each is another model call."
+		en: "How often the narrator takes a turn of its own, after everyone else's. Each is one more reply to wait for."
 	},
 	of: ["off", "every-round", "every-2nd-round", "every-3rd-round"],
 	members: [
@@ -294,17 +272,10 @@ export const NARRATOR_INTERJECTIONS_FIELD: FieldDecl = {
  * it stays exported for that mapping and so packages compile, and removing it
  * is the owner's call.
  *
- * 🚧 **Honour mode** (owner ruling 2026-10-15) — a key core reads, the way it
- * reads `autoAdvance`, so any genre opts in by placing this object under
- * `honorMode` in its `fields` (PLAN-genres-seams S6, 2026-10-23; the Dungeon
- * Crawler's own until then). A genre that declares it keeps its story turns:
- * an older turn on a channel that offers the retake is never deleted (retake
- * from the latest instead), and the latest is deleted by the session owner
- * alone, only while this is on (`turnDeleteVerdict`, app `messages/verbs.ts`).
- * The retake is the owner's whatever it says. 🚧 And (2026-10-16) a player
- * edits their own sheet by hand only while this is on; the host always may,
- * and the pipeline is untouched (`assertSessionOwner`, app `state/write.ts`;
- * the key read by `app/server/sessions/settings.ts`).
+ * 🚧 **Honour mode** (owner ruling 2026-10-15): nothing in core reads the key
+ * `honorMode` but the stored-data mapper that rewrites it (app
+ * `sessions/honorModeRetired.ts`). A genre declares `KEEP_EVERY_TURN_FIELD`
+ * and names it in `provisos.turnKeeping`.
  * @experimental
  * @deprecated — declare KEEP_EVERY_TURN_FIELD under `keepEveryTurn`.
  */
@@ -339,10 +310,11 @@ const ITEM_MOVE_LABELS: Record<ItemMoveLatitude, string> = {
 /**
  * 🚧 **Session owner sheet latitude** (owner ruling 2026-11-05, plan §25 ★1):
  * how much the session owner may change by hand on the sheets — the levels are
- * `SHEET_LATITUDES`. A key core reads, the way it reads `autoAdvance`: a genre
- * opts in by placing this object under `ownerSheetLatitude` in its
+ * `SHEET_LATITUDES`. A genre declares this object under any key in its
  * `shape.fields` with its own `default`, or pins the value silently in its
- * `settings` (the cascade, R32). The host's write gate judges each hand edit
+ * `settings` (the cascade, R32), and names that key in
+ * `shape.provisos.sheetLatitude.owner`. ⏳ An undeclared genre's field under
+ * the core spelling `ownerSheetLatitude` is still read. The host's write gate judges each hand edit
  * with the SDK's `sheetLatitudeAllows` (app `state/handEdits.ts`).
  *
  * ⚠ Not `changedBy` (an attribute's own word for who may change it — the judge
@@ -366,10 +338,11 @@ export const OWNER_SHEET_LATITUDE_FIELD: FieldDecl = {
 /**
  * 🚧 **Player sheet latitude** (owner ruling 2026-11-05, plan §25 ★1): how much
  * players may change by hand on the sheets — the levels are `SHEET_LATITUDES`.
- * A key core reads, the way it reads `autoAdvance`: a genre opts in by placing
- * this object under `playerSheetLatitude` in its `shape.fields` with its own
- * `default`, or pins the value silently in its `settings` (the cascade, R32).
- * The host's write gate judges each hand edit with the SDK's
+ * A genre declares this object under any key in its `shape.fields` with its
+ * own `default`, or pins the value silently in its `settings` (the cascade,
+ * R32), and names that key in `shape.provisos.sheetLatitude.player`. ⏳ An
+ * undeclared genre's field under the core spelling `playerSheetLatitude` is
+ * still read. The host's write gate judges each hand edit with the SDK's
  * `sheetLatitudeAllows` (app `state/handEdits.ts`). Their own are the characters they
  * play; watchers never change a sheet.
  *
@@ -393,10 +366,11 @@ export const PLAYER_SHEET_LATITUDE_FIELD: FieldDecl = {
 /**
  * 🚧 **Session owner item moves** (owner ruling 2026-11-05, plan §25 ★7): moves
  * are their own permission — whether the session owner gives, drops and picks
- * up items by hand, and whose; the levels are `ITEM_MOVE_LATITUDES`. A key core
- * reads: a genre opts in by placing this object under `ownerItemMoves` in its
- * `shape.fields` with its own `default`, or pins it silently in its `settings`
- * (the cascade, R32). The host's write gate judges each side of a move with the
+ * up items by hand, and whose; the levels are `ITEM_MOVE_LATITUDES`. A genre
+ * declares this object under any key in its `shape.fields` with its own
+ * `default`, or pins it silently in its `settings` (the cascade, R32), and
+ * names that key in `shape.provisos.itemMoveLatitude.owner`. ⏳ An undeclared
+ * genre's field under the core spelling `ownerItemMoves` is still read. The host's write gate judges each side of a move with the
  * SDK's `sheetLatitudeAllows` (app `state/handEdits.ts`); `follow-sheet` judges each
  * side as a `set` under `OWNER_SHEET_LATITUDE_FIELD`.
  *
@@ -420,10 +394,11 @@ export const OWNER_ITEM_MOVES_FIELD: FieldDecl = {
  * 🚧 **Player item moves** (owner ruling 2026-11-05, plan §25 ★7): whether
  * players give, drop and pick up items by hand, and whose — a separate control
  * from sheet editing, so a strict table can let players hand items over while
- * their sheets stay locked; the levels are `ITEM_MOVE_LATITUDES`. A key core
- * reads: a genre opts in by placing this object under `playerItemMoves` in its
- * `shape.fields` with its own `default`, or pins it silently in its `settings`
- * (the cascade, R32). The host's write gate judges each side of a move with the
+ * their sheets stay locked; the levels are `ITEM_MOVE_LATITUDES`. A genre
+ * declares this object under any key in its `shape.fields` with its own
+ * `default`, or pins it silently in its `settings` (the cascade, R32), and
+ * names that key in `shape.provisos.itemMoveLatitude.player`. ⏳ An undeclared
+ * genre's field under the core spelling `playerItemMoves` is still read. The host's write gate judges each side of a move with the
  * SDK's `sheetLatitudeAllows` (app `state/handEdits.ts`); `follow-sheet` judges each
  * side as a `set` under `PLAYER_SHEET_LATITUDE_FIELD`.
  *
@@ -447,9 +422,10 @@ export const PLAYER_ITEM_MOVES_FIELD: FieldDecl = {
  * 🚧 **Keep every turn** (owner rulings 2026-11-05, plan §25 ★6 and ★sl-4: the
  * key and the label both renamed from Honour mode): ON = nobody deletes the latest turn
  * (retake from the latest instead); Back/Forward and the retake are untouched.
- * A key core reads, the way it reads `autoAdvance`: a genre opts in by placing
- * this object under `keepEveryTurn` in its `shape.fields` with its own
- * `default`, or pins it silently in its `settings` (the cascade, R32). Read by
+ * A genre declares this object under any key in its `shape.fields` with its
+ * own `default`, or pins it silently in its `settings` (the cascade, R32), and
+ * names that key in `shape.provisos.turnKeeping`. ⏳ An undeclared genre's
+ * field under the core spelling `keepEveryTurn` is still read. Read by
  * the app's `turnDeleteVerdict`. Off: the host may delete the latest turn
  * where deleting is on. The Dungeon Crawler declares it, on by default.
  *
@@ -473,9 +449,11 @@ export const KEEP_EVERY_TURN_FIELD: FieldDecl = {
 
 /**
  * 🚧 **Show outcomes** — whether a session's prompts carry the numbers of
- * how its checks came out; a key core reads (app `messages/diceWords.ts`), so
- * any genre opts in by placing this object under `showDice` in its `fields`
- * (PLAN-genres-seams S6, 2026-10-23; the Lair's own until then). ⏳ The key
+ * how its checks came out. A genre opts in by declaring this object under a
+ * key of its own and wiring `session-history@1`'s `outcomeNumbers` from that
+ * field in each history read of its pipelines; ⏳ a read that wires nothing is
+ * read by the key `showDice` until 0.7. The Lair declares it under `showDice`
+ * (PLAN-genres-seams S6, 2026-10-23). ⏳ The key
  * `showDice` is kept — stored sessions hold it; no setting is named for dice
  * (2026-10-22), a ruleset may decide without them. How checks came out stays
  * in the story for everyone either way — dice, cards, a spend or a
@@ -554,7 +532,7 @@ export const storyGenre = genre(STORY_GENRE_ID, {
 			"Tell a story with the model: roleplay with your characters, run an adventure, or just write together.",
 			"Who's in the room: your characters and personas, in any mix. None are required: the model can tell the story on its own.",
 			"Who drives: you do. On Living the world keeps itself: after each round it notes what changed — health, conditions and, when the lorebook keeps it, story time — and every few turns it files what happened in your lorebook.",
-			"What it costs: one model call a turn on Minimal; two on Living and Rule Based (the reply, then a short look at what changed), plus a summary every few turns.",
+			"What it costs: time. On Minimal the reply is all there is; Living and Rule Based take a moment more after each round to note what changed, and every few turns to look back over the story.",
 			"Required: nothing. Optional: a lorebook for the world, and rules that keep numbers if you want them.",
 			"Pick Chat to talk to the model as itself, the Lair to run the game yourself, or the Dungeon Crawler to let the AI run it.",
 			"Minimal: just the story, nothing tracked. Living: the world keeps itself, in words. Rule Based: Living, with the rules you pick deciding the numbers."
@@ -582,6 +560,8 @@ export const storyGenre = genre(STORY_GENRE_ID, {
 	/** 🚧 Words by default; a table may turn rules or scripts on (Rule Based pins `scripts`). */
 	rigour: { options: ["prose", "mechanics", "scripts"], default: "prose" },
 	shape: {
+		/** The one rule core enforces here: the owner's sheet latitude, pinned in `settings`. */
+		provisos: { sheetLatitude: { owner: "ownerSheetLatitude" } },
 		/**
 		 * Both participant systems optional and unbounded above — Chat's
 		 * shape, kept: a Minimal story may start with nobody in it (the
@@ -607,16 +587,28 @@ export const storyGenre = genre(STORY_GENRE_ID, {
 		scenario: true,
 		tags: true,
 		/**
-		 * Chat's four (auto-advance on `round`, R16; the turn-order model
-		 * path; character detail; the author's note), Adventure's tone and
-		 * difficulty under Advanced, and the two voices (2026-10-20: the
-		 * voices group of the retired background tasks, genre settings now).
-		 * Adventure's *Trust the narrator* is gone: its meaning is a
-		 * routine's **Review** mode now.
+		 * The auto-advance switch and how far it runs (R16); character
+		 * detail; the author's note; Adventure's tone and difficulty under
+		 * Advanced; and the two voices (2026-10-20: the voices group of the
+		 * retired background tasks, genre settings now). Adventure's *Trust
+		 * the narrator* is gone: its meaning is a routine's **Review** mode.
 		 */
 		fields: {
-			autoAdvance: { ...AUTO_ADVANCE_FIELD, default: "round" },
-			turnMode: TURN_MODE_FIELD,
+			autoAdvance: AUTO_ADVANCE_FIELD,
+			autoAdvanceRuns: {
+				type: "enum",
+				label: { en: "Auto-advance runs" },
+				group: "Turns",
+				reach: "owner",
+				of: ["next", "round"],
+				members: [
+					{ key: "next", label: { en: "Next turn" } },
+					{ key: "round", label: { en: "Whole round" } }
+				],
+				default: "round",
+				description: { en: "How far it goes before waiting for you." },
+				showIf: { field: "autoAdvance", equals: true }
+			},
 			characterDetail: CHARACTER_DETAIL_FIELD,
 			authorsNote: AUTHORS_NOTE_FIELD,
 			[ROUND_WORTH_KEY]: ROUND_WORTH_FIELD,
@@ -740,7 +732,9 @@ export const ASSISTANT_SYSTEM_PROMPT = [
 
 /**
  * 🚧 Chat's tool kinds (§1-8), each off or on per session through the
- * `tools` field: the host maps each kind onto the tools that serve it
+ * `tools` field, which the genre names in `shape.provisos.toolKinds` (⏳ an
+ * undeclared genre's field under the core spelling `tools` is still read): the
+ * host maps each kind onto the tools that serve it
  * (`core:query/available-tools@1`'s `kinds`). R53 holds: no tool sees a
  * connection. Not offered: code execution, a shell, app administration.
  * @experimental
@@ -768,14 +762,17 @@ export const chatGenre = genre(CHAT_GENRE_ID, {
 		en: [
 			"Talk to the model as itself: a plain assistant, with no characters and no story.",
 			"Who's in the room: you and the Assistant. Chat is just for you; it is never a group session.",
-			"What it costs: one model call a turn on Basic. On Agentic the Assistant may use tools — search the web, read your lorebooks, make a picture — and each tool it uses costs another call, a few at most.",
+			"What it costs: waiting for one reply on Basic. On Agentic the Assistant may use tools — search the web, read your lorebooks, make a picture — and each tool it uses adds a moment to the answer, a few at most.",
 			"Required: nothing. Optional: a lorebook it reads from.",
 			"Pick Story to roleplay or tell a story, or the Guide for help with Serene Pub itself.",
 			"Basic: the model, no tools. Agentic: the model with the tools you switch on."
 		].join("\n\n")
 	},
 	members: "solo",
+	settings: { autoAdvanceRuns: "next" },
 	shape: {
+		/** The one rule core enforces here: the tool kinds, carried by the `tools` field. */
+		provisos: { toolKinds: "tools" },
 		/** Nobody from the library sits here: the one speaker is the Assistant (§1-8). */
 		characters: { min: 0, max: 0 },
 		/** No persona either: the person speaks as themselves (a cardless seat). */
@@ -791,16 +788,17 @@ export const chatGenre = genre(CHAT_GENRE_ID, {
 		writes: { lore: true, scenes: false },
 		/** No greeting: a new Chat opens empty (★C). */
 		greeting: { enabled: false },
-		scenario: false,
+		scenario: true,
 		tags: true,
 		fields: {
+			autoAdvance: AUTO_ADVANCE_FIELD,
 			tools: {
 				type: "string[]",
 				label: { en: "Tools" },
 				group: "Tools",
 				reach: "owner",
 				description: {
-					en: "What the Assistant may use while it answers. Each tool it uses is another model call; none means one call a turn."
+					en: "What the Assistant may use while it answers. Each tool it uses adds a moment to the answer."
 				},
 				of: [...CHAT_TOOL_KINDS],
 				members: [
@@ -916,6 +914,7 @@ export const guideGenre = genre(GUIDE_GENRE_ID, {
 	 * the app; the field is gone since 2026-10-23, the rule stays.)
 	 */
 	members: "solo",
+	settings: { autoAdvanceRuns: "next" },
 	description: {
 		en: "Talk to Serene, Serene Pub's guide, about the app itself — no characters, no story; just questions and answers grounded in the docs."
 	},
@@ -924,12 +923,14 @@ export const guideGenre = genre(GUIDE_GENRE_ID, {
 		en: [
 			"Ask Serene, Serene Pub's guide, how to use the app: she answers from its documentation.",
 			"Who's in the room: you and Serene. You may write as yourself or as one persona; there are no characters, and the Guide is just for you, never a group session.",
-			"What it costs: one model call a turn. Serene can't browse: each question looks up the sections of the docs that match it, and she answers only from those, naming the page she used.",
+			"What it costs: waiting for one reply. Serene can't browse: each question looks up the sections of the docs that match it, and she answers only from those, naming the page she used.",
 			"Required: nothing. Optional: a lorebook of your own notes, which she reads beside the docs and never writes to.",
 			"Pick Chat to talk to the model about anything else, or Story to play with characters."
 		].join("\n\n")
 	},
 	shape: {
+		/** No rule core enforces here: no turn is kept, no sheet edited by hand, no tool kinds. */
+		provisos: {},
 		/** The settings form's sections (PLAN-turn-order §4.11): declared, never automatic. */
 		scenario: false,
 		tags: true,
@@ -958,13 +959,13 @@ export const guideGenre = genre(GUIDE_GENRE_ID, {
 		greeting: { enabled: false },
 		// No turn-order swaps: one in-turn envoy and no characters, nothing to choose between.
 		/**
-		 * 🚧 No fields (2026-10-23, PLAN-genres-seams S8, ★E): the `tools`
-		 * field (*Search the web*, 2026-10-19) is dropped — `guide-respond`
-		 * has no tool loop and Serene's instructions say she cannot browse,
-		 * so the setting did nothing. Web search stays Chat's (Agentic).
-		 * 🚧 Then the speech settings (2026-10-28, S7): the reply carries the speech tail.
+		 * 🚧 The auto-advance switch and the speech settings (2026-10-28, S7: the
+		 * reply carries the speech tail). No `tools` field (2026-10-23,
+		 * PLAN-genres-seams S8, ★E): `guide-respond` has no tool loop and
+		 * Serene's instructions say she cannot browse. Web search stays Chat's
+		 * (Agentic).
 		 */
-		fields: { ...SPEECH_FIELDS }
+		fields: { autoAdvance: AUTO_ADVANCE_FIELD, ...SPEECH_FIELDS }
 	},
 	envoys: [
 		{
@@ -1185,7 +1186,7 @@ export const lairGenre = genre(LAIR_GENRE_ID, {
 	 * world and places too (owner ruling 2026-11-05, plan §25 ★2): pinned,
 	 * no control. Players keep core's _As the rules say_.
 	 */
-	settings: { ownerSheetLatitude: "all-any" },
+	settings: { ownerSheetLatitude: "all-any", autoAdvanceRuns: "next" },
 	/**
 	 * 🚧 What the Lair uses of a ruleset (D8, PROPOSAL §6): nothing it cannot
 	 * run without — its plan, voices and books work in words — and it plays
@@ -1207,7 +1208,7 @@ export const lairGenre = genre(LAIR_GENRE_ID, {
 			"You are the dungeon and its game master: build the rooms, direct what happens, and watch an AI party delve into what you made.",
 			"Who's in the room: the party — at least one character the AI plays, and any friends you invite, each playing a delver of their own. You never appear in the story: what you write is what the dungeon does.",
 			"Who drives: you do, with two helpers. The Castellan plans each turn and talks the dungeon through with you in the Sanctum, which only you see; the Oracle asks you to call each check the rules want, and says how it came out.",
-			"What it costs: on Words only, one model call a turn and one for each delver who speaks; on Rules and The rules decide, one more after each round to keep the books.",
+			"What it costs: on Words only, waiting for the dungeon's reply and for each delver who speaks; on Rules and The rules decide, a moment more after each round to keep the books.",
 			"Required: at least one character for the party, and a lorebook — the dungeon itself, one entry per room. Optional: rules that decide checks, such as Vis Itineris or Wherewithal, and friends to fill the seats.",
 			"Pick the Dungeon Crawler to let the AI run the dungeon while you play a character, or Story to tell a story without a game master's screen.",
 			"Words only: the party and you, in words, with no checks and no rooms to build. Rules: rooms to build, and the books kept after each round. The rules decide: every risky moment is the rules' to decide, called by you or decided at once."
@@ -1223,6 +1224,8 @@ export const lairGenre = genre(LAIR_GENRE_ID, {
 	/** 🚧 Rules by default (the preset *Rules*); *Words only* is `prose`, *The rules decide* `scripts` (was *Rules and dice*, 2026-10-22). */
 	rigour: { options: ["prose", "mechanics", "scripts"], default: "mechanics" },
 	shape: {
+		/** The one rule core enforces here: the owner's sheet latitude, pinned in `settings`. */
+		provisos: { sheetLatitude: { owner: "ownerSheetLatitude" } },
 		/** The settings form's sections (PLAN-turn-order §4.11): declared, never automatic. */
 		scenario: true,
 		tags: true,
@@ -1306,6 +1309,7 @@ export const lairGenre = genre(LAIR_GENRE_ID, {
 		scenes: { mode: "automatic", place: { stateKey: "location" } },
 		// No turn-order swaps: the plan decides who speaks.
 		fields: {
+			autoAdvance: AUTO_ADVANCE_FIELD,
 			tone: {
 				type: "enum",
 				label: { en: "Tone" },
@@ -1558,7 +1562,7 @@ export const dungeonCrawlerGenre = genre(DUNGEON_CRAWLER_GENRE_ID, {
 	 * (`shape.fields`).
 	 */
 	// Owner 2026-11-05 (★ed-2): the host can always fix a mistake by hand; players stay locked.
-	settings: { ownerSheetLatitude: "all-any" },
+	settings: { ownerSheetLatitude: "all-any", autoAdvanceRuns: "next" },
 	/**
 	 * 🚧 What the Dungeon Crawler uses of a ruleset (PLAN-genre-restructure
 	 * §11), confirmed against its delta grammar (`story.ts`,
@@ -1601,7 +1605,7 @@ export const dungeonCrawlerGenre = genre(DUNGEON_CRAWLER_GENRE_ID, {
 			"The AI is the whole Dungeon Master: make a character, walk into a world it generates, and play only your own part.",
 			"Who's in the room: you and your character, and any friends you invite, each with a character of their own; companions you add travel with the party. The Planner talks with each player in their own channel, out of character; the Narrator tells the story.",
 			"Who drives: the table. Before play the Planner asks you what kind of adventure, how hard, whether the goal is shared or secret, and who your character is. Then each round everyone says what their character does, and the Narrator tells what happens.",
-			"What it costs: several model calls a round — the Planner keeps the books, then the Narrator tells the story — and one each time you talk to the Planner.",
+			"What it costs: several replies to wait for each round — the Planner keeps the books, then the Narrator tells the story — and one each time you talk to the Planner.",
 			"Required: nothing. Optional: a persona to start your character from, and companions. The world is made as you play and kept in the session; nothing is added to your lorebooks or your library.",
 			"Pick the Lair to run the dungeon yourself, or Story to tell a story without a Dungeon Master."
 		].join("\n\n")
@@ -1610,6 +1614,12 @@ export const dungeonCrawlerGenre = genre(DUNGEON_CRAWLER_GENRE_ID, {
 	rulesets: { recommended: [visItinerisRuleset.id], default: visItinerisRuleset.id },
 	rigour: { options: ["prose", "mechanics", "scripts"], default: "scripts" },
 	shape: {
+		/** The rules core enforces here: each is a field below or a pin in `settings`. */
+		provisos: {
+			turnKeeping: "keepEveryTurn",
+			sheetLatitude: { owner: "ownerSheetLatitude", player: "playerSheetLatitude" },
+			itemMoveLatitude: { player: "playerItemMoves" }
+		},
 		scenario: false,
 		tags: true,
 		/**
@@ -1712,6 +1722,7 @@ export const dungeonCrawlerGenre = genre(DUNGEON_CRAWLER_GENRE_ID, {
 		 * gone: a stored one is mapped once by the app (★6).
 		 */
 		fields: {
+			autoAdvance: AUTO_ADVANCE_FIELD,
 			playerSheetLatitude: { ...PLAYER_SHEET_LATITUDE_FIELD, default: "no-edits" },
 			playerItemMoves: { ...PLAYER_ITEM_MOVES_FIELD, default: "own-items" },
 			keepEveryTurn: KEEP_EVERY_TURN_FIELD

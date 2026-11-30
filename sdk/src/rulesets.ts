@@ -72,6 +72,7 @@ import {
 	type MechanicDecl,
 } from './repertoires.js'
 import { conversionFindings, type ConversionDecl } from './conversions.js'
+import { rulesetOptionWarnings } from './exposure.js'
 import { _describeRulesetEntryType, _withdrawEntryType, type EntryDescriptor, type EntryShape, type EntryTypeDecl } from './descriptors.js'
 import {
 	checkMethodFindings,
@@ -1500,6 +1501,7 @@ export function rulesetWarnings(decl: RulesetProps | RulesetDecl): string[] {
 	const deg = c?.degrees
 	if ((deg?.natural !== undefined || deg?.naturalShift !== undefined) && !Object.values(n.conventions.methods).some((m) => m?.kind === 'die-target'))
 		out.push(finding('natural-without-die', `${id}.conventions.degrees reads natural die faces, and no die-target method throws a die. They would never apply.`))
+	out.push(...rulesetOptionWarnings(decl?.options?.fields, `${id}.options.fields`))
 	return out
 }
 

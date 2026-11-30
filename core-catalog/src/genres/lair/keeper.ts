@@ -34,6 +34,7 @@
  */
 import { LAIR_PROMPT_KEYS } from '../../seed/prompts.js'
 import { reckoningRoutineSpec } from '../../shared/reckoning.js'
+import { LAIR_SHOW_OUTCOMES_KEY } from './names.js'
 
 /** @experimental */
 export const LAIR_KEEPER_SPEC_ID = 'core:spec/lair-keeper'
@@ -53,4 +54,5 @@ export const lairKeeperSpec = () =>
 			ruleset: ($) => $.input.ruleset,
 		},
 		duties: { placesOnMove: false, time: false },
+		outcomeNumbersFrom: LAIR_SHOW_OUTCOMES_KEY,
 	})

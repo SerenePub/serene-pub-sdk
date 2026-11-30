@@ -298,10 +298,37 @@
 	})
 	let hintVisible = $state(false)
 
-	const activePersona = $derived(
-		c?.personas.find((p) => p.personaId === c?.personaId) ?? null
-	)
-	const personaCount = $derived(c?.personas.length ?? 0)
+	/**
+	 * Who the viewer may write as, from whichever source the host fills: the
+	 * seats (`c.seats`, by participant reference), else the personas.
+	 */
+	type WriteAsEntry = {
+		key: string | number
+		name: string
+		avatarRef: string
+		active: boolean
+		choose: () => void
+	}
+	const entries = $derived.by((): WriteAsEntry[] => {
+		if (c?.seats) {
+			return c.seats.map((s) => ({
+				key: s.seatRef,
+				name: s.name,
+				avatarRef: s.seatRef,
+				active: s.seatRef === c?.seatRef,
+				choose: () => void conv.request("write-as", { seatRef: s.seatRef })
+			}))
+		}
+		return (c?.personas ?? []).map((p) => ({
+			key: p.personaId,
+			name: p.name,
+			avatarRef: personaRefOf(p.personaId),
+			active: p.personaId === c?.personaId,
+			choose: () => void conv.request("switch-persona", { personaId: p.personaId })
+		}))
+	})
+	const activeEntry = $derived(entries.find((e) => e.active) ?? null)
+	const entryCount = $derived(entries.length)
 	/**
 	 * A persona's avatar reference: the `ref` its conversation cast row carries
 	 * (🚧 the seat's); ⏳ `character:<personaId>` for a host that fills none.
@@ -536,8 +563,8 @@
 	let placeholder = $derived(
 		closed
 			? composerClosedPlaceholder(closed)
-			: activePersona
-			? `Write as ${activePersona.name}…`
+			: activeEntry
+			? `Write as ${activeEntry.name}…`
 			: c?.playerLabel
 				? `Write as ${c.playerLabel}…`
 				: "Write a message…"
@@ -1019,8 +1046,8 @@
 				<!-- 🚧 Which channel this line lands on is the widget's channel tabs
 				     now (lair fix 2, `messages.channel-tabs` above the log): the
 				     composer writes on the tab shown. -->
-				{#if activePersona}
-					{#if personaCount > 1}
+				{#if activeEntry}
+					{#if entryCount > 1}
 						<!-- `sp-popover` (§3.5): our button is the trigger, the card the panel. -->
 						<sp-popover
 							placement="top-start"
@@ -1029,10 +1056,10 @@
 						>
 							<button slot="trigger" type="button" data-widget-part="messages.composer-persona composer.persona"
 								title="Switch persona"
-								aria-label="Switch persona (currently {activePersona.name})">
-								<sp-avatar ref={personaRefOf(activePersona.personaId)} size="sm"></sp-avatar>
+								aria-label="Switch persona (currently {activeEntry.name})">
+								<sp-avatar ref={activeEntry.avatarRef} size="sm"></sp-avatar>
 								<span data-widget-part="messages.composer-persona-name composer.persona-name">
-									{activePersona.name}
+									{activeEntry.name}
 								</span>
 								<sp-icon name="chevron-down" size="14"></sp-icon>
 							</button>
@@ -1040,27 +1067,27 @@
 								<p data-widget-part="messages.composer-persona-menu-title composer.persona-menu-title">
 									Write as
 								</p>
-								{#each c?.personas ?? [] as p (p.personaId)}
+								{#each entries as e (e.key)}
 									<button
 										type="button"
 										data-widget-part="messages.composer-persona-option composer.persona-option"
-										aria-current={p.personaId === c?.personaId ? "true" : undefined}
+										aria-current={e.active ? "true" : undefined}
 										onclick={() => {
-											void conv.request("switch-persona", { personaId: p.personaId })
+											e.choose()
 											personaSwitcherOpen = false
 										}}
 									>
-										<sp-avatar ref={personaRefOf(p.personaId)} size="sm"></sp-avatar>
-										<span data-widget-part="messages.composer-persona-option-name composer.persona-option-name">{p.name}</span>
+										<sp-avatar ref={e.avatarRef} size="sm"></sp-avatar>
+										<span data-widget-part="messages.composer-persona-option-name composer.persona-option-name">{e.name}</span>
 									</button>
 								{/each}
 							</div>
 						</sp-popover>
 					{:else}
 						<span data-widget-part="messages.composer-persona composer.persona">
-							<sp-avatar ref={personaRefOf(activePersona.personaId)} size="sm"></sp-avatar>
+							<sp-avatar ref={activeEntry.avatarRef} size="sm"></sp-avatar>
 							<span data-widget-part="messages.composer-persona-name composer.persona-name">
-								{activePersona.name}
+								{activeEntry.name}
 							</span>
 						</span>
 					{/if}
@@ -1123,11 +1150,23 @@
 						</button>
 					{/if}
 
-					{#if morePanes.length > 0 || readersOffered}
+					{#if morePanes.length === 0 && readersOffered}
+						<!-- A menu of one item is the item: What can be attached opens
+						     the readers dialog (note 41) from its own button. -->
+						<button
+							type="button"
+							data-widget-part="messages.composer-icon-button composer.icon-button messages.composer-readers-button composer.readers-button"
+							title="What can be attached"
+							aria-label="What can be attached"
+							onclick={openReaders}
+						>
+							<sp-icon name="circle-help" size="16"></sp-icon>
+						</button>
+					{:else if morePanes.length > 0}
 						<!-- `sp-popover` (§3.5): our button is the trigger, the card the panel.
 						     A panel filling the field area marks it `data-active`. Under
 						     the panes, **What can be attached** opens the readers dialog
-						     (note 41) — so it is here in every skin, panes or none. -->
+						     (note 41); with no panes it is its own button (above). -->
 						<sp-popover
 							placement="top-end"
 							open={moreMenuOpen}

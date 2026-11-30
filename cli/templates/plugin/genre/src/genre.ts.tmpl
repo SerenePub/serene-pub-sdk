@@ -11,11 +11,16 @@
  *   particular.
  */
 
-import { genre, sessionEvents, type GenreDecl } from '@serene-pub/sdk'
+import { AUTO_ADVANCE_FIELD, roundRobinTurnOrder } from '@serene-pub/core-catalog'
+import {
+	eventIdOf,
+	genre,
+	sessionEvents,
+} from '@serene-pub/sdk'
 
 export const GENRE_ID = '{{genreId}}'
 
-export const {{genreVar}}: GenreDecl = genre(GENRE_ID, {
+export const {{genreVar}} = genre(GENRE_ID, {
 	name: { en: '{{displayName}}' },
 	/**
 	 * An open string; the session picker groups its cards by it. `story`,
@@ -34,6 +39,12 @@ export const {{genreVar}}: GenreDecl = genre(GENRE_ID, {
 		composer: 'text',
 		voice: 'character',
 		greeting: { enabled: true, channel: 'main' },
+		/**
+		 * **Auto-advance** lets a session start the next turn by itself. A
+		 * genre without this field never auto-advances, and `serene-pub build`
+		 * warns about it; the owner's switch appears when it is here.
+		 */
+		fields: { autoAdvance: AUTO_ADVANCE_FIELD },
 	},
 	/**
 	 * The event surface: which session events exist here, and which a preset
@@ -48,3 +59,33 @@ export const {{genreVar}}: GenreDecl = genre(GENRE_ID, {
 		[sessionEvents.sessionAction]: { open: true },
 	},
 })
+
+/** The spec id of this genre's turn order. */
+export const TURN_ORDER_SPEC_ID = '{{turnOrderSpecId}}'
+
+/**
+ * The turn order: who speaks next, as one round robin over the session's cast.
+ * One document serves one genre, so it is built from the genre above.
+ *
+ * ✎ CHANGE: the builder (`byUserTurnOrder`, `randomTurnOrder`,
+ *   `narratorTurnOrder` and `modelTurnOrder` sit beside this one).
+ */
+export const turnOrder = roundRobinTurnOrder({{genreVar}}, { id: TURN_ORDER_SPEC_ID })
+
+/**
+ * The causes that ask who speaks next: a row landing, leaving or changing, the
+ * cast, the settings, a branch's birth.
+ *
+ * ✎ CHANGE: add or drop a cause.
+ */
+export const CAUSES = [
+	sessionEvents.messageCompleted,
+	sessionEvents.messageEdited,
+	sessionEvents.messageDeleted,
+	sessionEvents.messageHidden,
+	sessionEvents.memberAdded,
+	sessionEvents.memberRemoved,
+	sessionEvents.castChanged,
+	sessionEvents.sessionUpdated,
+	sessionEvents.sessionBranched,
+].map(eventIdOf)

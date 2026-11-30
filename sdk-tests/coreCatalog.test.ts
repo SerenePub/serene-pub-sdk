@@ -84,8 +84,9 @@ describe('the core catalog', () => {
 		// Moved 2026-10-28 (speech build, lane D follow-up ★1; lane V): + Read aloud and Say it as…
 		// (`core:spec/speak-message`), registered by every core genre — 16, 11 a person presses.
 		// 2026-11-04 (playtest §0-F): Ask retired from Story — 15, 10 a person presses.
-		assert.equal(storyActions.length, 15)
-		assert.equal(storyActions.filter((r) => !/#(summarize-(world|character|scene|history)|close-out)$/.test((r.trigger as { action: string }).action)).length, 10)
+		// 2026-11-24 (cpl-F-w3): + the automatic Read aloud's registration (`read-aloud-on-settle`, nobody presses it) — 16, 11 by the filter below.
+		assert.equal(storyActions.length, 16)
+		assert.equal(storyActions.filter((r) => !/#(summarize-(world|character|scene|history)|close-out)$/.test((r.trigger as { action: string }).action)).length, 11)
 		// The answer pipeline (R-15 *Forms*): one per shipped genre, on the
 		// optional `form-addressed` event, in every preset's effective set.
 		for (const [g, spec0] of [
@@ -1077,7 +1078,18 @@ describe("core's announcement (golden)", () => {
 		// Moved 2026-11-15 (time-t6f): Story's reply and the Lair's delver voice place `core:query/unknown-entries@1` and wire its exclusions into their `eligible`. Not proven by deletion; the dist was in step with source before the lane's build. (was 'd997da157b5f16ab')
 		// Moved 2026-11-16 (kn-2a): Story's reply and the Lair's delver voice no longer place `core:query/unknown-entries@1` (the lore reads leave out what the speaker does not know by default, `knownToSpeaker`). Proven: back to exactly the pre-time-t6f digest. (was '506cddbac87c5bc8')
 		// Moved 2026-11-16 (tl-4-w4): Story's description says story time when the lorebook keeps it; the Dungeon Crawler's scripts count days from the session's first day (`clockLabel(clock, start)`, `storyStartClock`). Not proven by deletion: the dist may also carry other lanes' changes. (was 'd997da157b5f16ab')
-		assert.equal(digest.slice(0, 16), '2e13348a869afb4c')
+		// Moved 2026-11-18 (tc-1d, programme 2.3, TN1–TN4): the turn order is a set of options on Turn order asked — Story gains four documents (`story-turn-order-by-user`, `-random`, `-narrator`, `-model`), every turn-order document loses the `decide` junction and the swaps (node keys `strategy` / `advise`) and suits Turn order asked. Measured on the source tree (this test reads dist, rebuilt after the lane), so it also carries any other lane's source edits since the previous pin. Not proven by deletion. (was '2e13348a869afb4c')
+		// Moved 2026-11-18 (tc-1e, TC1): every core genre declares the boolean `autoAdvance` switch, Story declares `autoAdvanceRuns` and loses `turnMode`, the other four pin `autoAdvanceRuns: 'next'`, and Chat's and the Guide's create documents carry their genre's `settings`. Measured on the dist rebuilt after the lane, so it also carries any other lane's source edits since the previous pin. Not proven by deletion. (was '9d2b197fa4fe06cb')
+		// Moved 2026-11-20 (rg-1f-b, owner RGN6): Story, the Lair and the Dungeon Crawler declare the routine group `scene-keeping` (*Scene keeping*) in their defaults, and their scenes routine and scene summaries routine carry `group: 'scene-keeping'`. Proven: with exactly those three `groups` lists and six `group` keys stripped from the document, it hashes back to the old pin. (was 'f3f752191d8bde77')
+		// Moved 2026-11-20 (scn-1, owner SC1/SC2/SC4): Chat's shape declares `scenario: true`, and Basic's and Agentic's assembly templates print the scenario when there is one. Proven: with that one value back to `false` and both template blocks removed, the document hashes to the old pin. (was 'fd5879984989b0ba')
+		// Moved 2026-11-20 (cpl-D1, owner G3A/CP9): Story's and the Lair's round-tick registration carries `when: { on: 'event.lane', equals: 'main' }`, and the scenes routine (`core:spec/scene-boundaries@1.0.0`) gains the part `lane` (each boundary's `channel`) that its `place` outlet reads for `channel`. Proven: with that `when` dropped from the two registrations and the scenes routine's document swapped back for the one captured before the edit, the document hashes to the old pin. (was 'cef97f4a3a70680f')
+		// Moved 2026-11-20 (cpl-H1, owner G3D): every core genre declares `shape.provisos` (the fields core enforces play rules from; the Guide's is `{}`). Not proven by deletion; the dist was in step with source after cpl-D2's build. (was '41fc02efd1a5f315')
+		// Moved 2026-11-21 (cpl-H2, owner G3D): every history read of every Lair document wires `session-history@1`'s `outcomeNumbers` from the Lair's Show outcomes field (a `showOutcomes` read-path step per document; the answer-form, reckoning and turn-order factories through `outcomeNumbersFrom`). Not proven by deletion; the dist was in step with source before the lane's build. (was 'f37d4a6ac2772560')
+		// Moved 2026-11-21 (cpl-G, owner CG1): the Dungeon Crawler's table channel declaration carries the SDK's `table: true` marker (`TABLE_CHANNEL_DECL` moved into the SDK, `ChannelDecl.table`). Not proven by deletion; the only SDK lane running, the dist in step with source after cpl-H2's build. (was '413380777bd336cd')
+		// Moved 2026-11-24 (cpl-F-w3, owner G3C/CF4): `core:spec/speak-message` contributes a third, unpressed action (`read-aloud-on-settle`, the `form` venue, an audience of nobody). Proven: with that action deleted from speakMessage.ts the source digests to the old pin. (was '36a8c7aff223c468')
+		// Moved 2026-11-24 (spk-1, owner go 2026-11-24): `core:spec/speak-message`'s attach outlet wires `media: $.speak.media` (every spoken file of the line), beside `audio` and `meta`. Not proven by deletion; the only SDK lane running, the dist in step with source after spk-1's build. (was '210729b9a13bec3d')
+		// Moved 2026-11-29 (ux2-D, owner go "I approve all items you listed"): the cost words in the genres' and presets' purpose sentences ("another model call", "calls a turn", Story's "What it costs") are said as waiting, in `registry/genres.ts` and `seed/presets.ts`; only sentences changed. Not proven by deletion; no other lane touched the catalogue's source between the run that held the old pin (2026-11-28) and this one. (was 'f82bebab2c55c88d')
+		assert.equal(digest.slice(0, 16), 'e5be182ae857a66e')
 	})
 })
 
