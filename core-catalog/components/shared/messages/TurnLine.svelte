@@ -175,6 +175,12 @@
 		for (const name of dossier?.runningRoutineNames ?? []) items.push(`${name} is running`)
 		return items
 	})
+	/**
+	 * 🚧 Background runs in progress. Present: this list is the background
+	 * line (the host sent it). Absent (an older host): the scenes' summary
+	 * state and `runningRoutineNames` above are read instead.
+	 */
+	const runs = $derived(dossier?.runsInProgress)
 	/** The left half's text for background work: nothing while a reply, a failure or Review holds it. */
 	const backgroundLine = $derived(
 		runs || !backgroundItems.length || status || hasLinks || turnState === "live"
@@ -189,12 +195,6 @@
 	const nextMode = $derived<NextUp>(nextUp === "hidden" ? "head" : nextUp)
 	const showNext = $derived(nextShown && !!dossier && !dossier.readOnly)
 
-	/**
-	 * 🚧 Background runs in progress. Present: this list is the background
-	 * line (the host sent it). Absent (an older host): the scenes' summary
-	 * state and `runningRoutineNames` above are read instead.
-	 */
-	const runs = $derived(dossier?.runsInProgress)
 	let runsOpen = $state(false)
 	const runsShown = $derived(runs ? (runsOpen ? runs : runs.slice(0, RUNS_SHOWN_BEFORE_COUNT)) : [])
 	const runsMore = $derived(runs ? Math.max(0, runs.length - RUNS_SHOWN_BEFORE_COUNT) : 0)

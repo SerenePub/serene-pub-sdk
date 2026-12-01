@@ -222,8 +222,9 @@
 				<sp-icon name="refresh-cw" size="14"></sp-icon>
 			</button>
 		</div>
-		<!-- A widget with nothing to show draws nothing (STYLE-GUIDE §6.7): no filters or Sort over an empty book. -->
-		{#if answer && (answer.total > 0 || searched || filter !== "all")}
+		<!-- A widget with nothing to show draws nothing (STYLE-GUIDE §6.7): no filters or Sort over a book
+		     answered as empty. Before the first answer they are drawn, so they do not arrive after the list. -->
+		{#if !answer || answer.total > 0 || searched || filter !== "all"}
 			<div data-widget-part="lore-entries.filter-bar toolbar">
 				<div data-widget-part="lore-entries.filters" role="radiogroup" aria-label={t("Show")}>
 					{#each LORE_ENTRIES_FILTERS as f (f.value)}
