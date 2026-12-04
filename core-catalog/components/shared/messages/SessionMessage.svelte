@@ -1273,6 +1273,22 @@
 		     the height-animated wrapper above, because a decision landing here
 		     must not look like the body re-rendering. -->
 		<MessageStateLedger messageId={msg.id} />
+
+		<!-- Back to where a long message began. The link is always here; the
+		     page's stylesheet shows it only on a message taller than most of
+		     the screen, and moves to the message without touching the URL. -->
+		{#if !contentOnly && !isEditing && msg.content?.trim()}
+			<span data-widget-part="messages.message-jump">
+				<a
+					href="#message-{msg.id}"
+					data-widget-part="messages.message-icon-button"
+					aria-label="Back to the start of this message"
+					title="Back to the start of this message"
+				>
+					<sp-icon name="arrow-up-to-line" size="14"></sp-icon>
+				</a>
+			</span>
+		{/if}
 	</div>
 
 	<!-- The media strip: attachments and generated images as square tiles,
